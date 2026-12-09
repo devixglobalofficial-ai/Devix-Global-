@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Plotify Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#F5F6F8; --surface:#FFFFFF; --ink:#131A22; --muted:#5B6672; --line:#DDE1E7;
+  --cobalt:#2347F0; --cobalt-ink:#FFFFFF; --survey:#FFC52E; --survey-ink:#2B2000; --sold:#E7EAEE;
+  --danger:#B3261E; --ok:#1B7F3B; --warn:#8A5A00;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#0F141A; --surface:#171E26; --ink:#E9EDF2; --muted:#9AA5B1; --line:#2A333D;
+    --cobalt:#7C93FF; --cobalt-ink:#0B1030; --sold:#222B35;
+    --danger:#FF8A80; --ok:#6DD68C; --warn:#F2C24E;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:16px;line-height:1.5}
+h1,h2,h3{font-family:"Bricolage Grotesque","Instrument Sans",system-ui,sans-serif;margin:0;line-height:1.15;letter-spacing:-.02em}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.6;cursor:progress}
+:focus-visible{outline:3px solid var(--cobalt);outline-offset:2px}
+.wrap{max-width:1000px;margin:0 auto;padding:0 16px}
+a{color:var(--cobalt)}
+
+header.top{border-bottom:1px solid var(--line);background:var(--surface)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;min-height:60px;gap:10px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+.logo{display:flex;align-items:center;gap:10px;font-family:"Bricolage Grotesque",system-ui,sans-serif;font-weight:700;font-size:1.25rem;letter-spacing:-.03em}
+.logo svg{width:26px;height:26px}
+.logo small{font-family:"Instrument Sans",system-ui,sans-serif;font-weight:600;font-size:.78rem;background:var(--ink);color:var(--paper);padding:2px 8px;border-radius:6px;letter-spacing:0}
+.who{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.9rem;color:var(--muted)}
+
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:9px 14px;font-weight:600}
+.btn:hover:not(:disabled){border-color:var(--ink)}
+.btn.primary{background:var(--cobalt);border-color:var(--cobalt);color:var(--cobalt-ink)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.08)}
+.btn.danger{color:var(--danger);border-color:var(--danger)}
+.btn.small{padding:6px 11px;font-size:.88rem}
+.in{width:100%;border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:10px 12px}
+.in:focus-visible{outline-offset:0;border-color:var(--cobalt)}
+label.f{display:block;font-size:.82rem;color:var(--muted);margin-bottom:4px}
+.muted{color:var(--muted)}
+.err{color:var(--danger);font-size:.9rem;min-height:1.2em;margin:6px 0 0}
+
+.box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;max-width:460px;margin:40px auto}
+.box h1{font-size:1.6rem;margin-bottom:6px}
+.box p{margin:6px 0 14px}
+pre{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;font-size:.85rem;white-space:pre-wrap;word-break:break-all;margin:8px 0}
+
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.stat{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:12px 14px;text-align:left}
+.stat:hover{border-color:var(--ink)}
+.stat b{display:block;font:700 1.7rem "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.02em}
+.stat span{font-size:.85rem;color:var(--muted)}
+.stat.hot b{color:var(--cobalt)}
+
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+.tabs button{border:0;background:none;padding:10px 14px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--cobalt)}
+.dot{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--cobalt);color:var(--cobalt-ink);font-size:.78rem;text-align:center}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.bar .in{width:auto;flex:1 1 160px}
+
+.pc{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.pc-top{display:flex;gap:14px}
+.pc-img{width:112px;height:84px;border-radius:8px;object-fit:cover;flex:none;background:var(--sold)}
+.pc-img.none{display:grid;place-items:center;font-size:.8rem;color:var(--muted)}
+.pc-title{font-weight:600}
+.pc-price{font:700 1.15rem "Bricolage Grotesque",system-ui,sans-serif}
+.pc-price small{font:400 .85rem "Instrument Sans",system-ui,sans-serif;color:var(--muted)}
+.st,.tag{display:inline-block;padding:1px 8px;border-radius:6px;font-size:.78rem;font-weight:600;border:1px solid var(--line);margin-left:4px;vertical-align:middle}
+.st.approved,.tag.ok{color:var(--ok);border-color:var(--ok)}
+.st.pending{color:var(--warn);border-color:var(--warn)}
+.st.rejected{color:var(--danger);border-color:var(--danger)}
+.tag.ft{color:var(--cobalt);border-color:var(--cobalt)}
+details{margin:10px 0 2px;font-size:.92rem}
+summary{cursor:pointer;font-weight:600;color:var(--cobalt)}
+details p{margin:8px 0}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:8px}
+.gal img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block}
+.pc-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+
+.row{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.row .in{width:auto}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:36px 16px;text-align:center;color:var(--muted)}
+
+dialog{border:1px solid var(--line);border-radius:16px;padding:0;background:var(--surface);color:var(--ink);width:min(480px,calc(100vw - 24px))}
+dialog::backdrop{background:rgba(10,14,20,.55)}
+.dlg-h{padding:16px 18px;border-bottom:1px solid var(--line)}
+.dlg-h h2{font-size:1.2rem}
+.dlg-b{padding:18px}
+.dlg-f{display:flex;gap:8px;justify-content:flex-end;padding:0 18px 18px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:.88rem}
+
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--paper);padding:11px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:1000;max-width:calc(100vw - 32px)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (max-width:520px){
+  .pc-top{flex-direction:column}
+  .pc-img{width:100%;height:160px}
+}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="logo">
+      <svg viewBox="0 0 28 28" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="12" height="12" rx="2" fill="none" stroke="#2347F0" stroke-width="2.5"/>
+        <rect x="15.5" y="1.5" width="11" height="12" rx="2" fill="#FFC52E"/>
+        <rect x="1.5" y="15.5" width="12" height="11" rx="2" fill="#2347F0"/>
+        <rect x="15.5" y="15.5" width="11" height="11" rx="2" fill="none" stroke="#2347F0" stroke-width="2.5"/>
+      </svg>
+      Plotify <small>Admin</small>
+    </div>
+    <div class="who" id="who" hidden>
+      <span id="whoName"></span>
+      <a href="index.html">View site</a>
+      <button class="btn small" id="logout" type="button">Log out</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- login -->
+  <section class="box" id="loginBox" hidden>
+    <h1>Admin login</h1>
+    <p class="muted">Use the same email and password you use on the Plotify site.</p>
+    <div style="margin-bottom:10px"><label class="f" for="l-email">Email</label><input class="in" id="l-email" type="email" autocomplete="email"></div>
+    <div><label class="f" for="l-pass">Password</label><input class="in" id="l-pass" type="password" autocomplete="current-password"></div>
+    <p class="err" id="l-err" role="alert"></p>
+    <button class="btn primary" id="l-go" type="button" style="width:100%;padding:12px">Log in</button>
+  </section>
+
+  <!-- not an admin -->
+  <section class="box" id="denied" hidden>
+    <h1>This account is not an admin</h1>
+    <p class="muted">Signed in as <b id="dEmail"></b>. To make this account an admin, run this once in Supabase, under SQL Editor:</p>
+    <pre id="dSql"></pre>
+    <button class="btn small" id="dCopy" type="button">Copy SQL</button>
+    <button class="btn small" id="dOut" type="button">Log out</button>
+    <p class="muted" style="margin-top:14px">Then log out here and log in again.</p>
+  </section>
+
+  <!-- dashboard -->
+  <section id="app" hidden>
+    <div class="stats" id="stats"></div>
+    <div class="tabs" id="tabs" role="tablist">
+      <button role="tab" type="button" data-tab="pending" aria-selected="true">Review queue<span class="dot" id="pendDot" hidden></span></button>
+      <button role="tab" type="button" data-tab="listings" aria-selected="false">All listings</button>
+      <button role="tab" type="button" data-tab="boosts" aria-selected="false">Boosts<span class="dot" id="boostDot" hidden></span></button>
+      <button role="tab" type="button" data-tab="enquiries" aria-selected="false">Enquiries</button>
+      <button role="tab" type="button" data-tab="users" aria-selected="false">Users</button>
+    </div>
+    <div id="panel" aria-live="polite"></div>
+  </section>
+</main>
+
+<dialog id="act" aria-labelledby="actTitle">
+  <div class="dlg-h"><h2 id="actTitle"></h2></div>
+  <div class="dlg-b"><div id="actBody"></div><p class="err" id="actErr" role="alert"></p></div>
+  <div class="dlg-f">
+    <button class="btn" id="actCancel" type="button">Cancel</button>
+    <button class="btn primary" id="actOk" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<div id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = 'https://xmiadaqkfvrmpbhelwun.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_JkpDt9QCRXxRuwHmJfEIkA_bEy3BYqb';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = n => Number(n).toLocaleString('en-IN');
+const money = p => {
+  const v = Number(p.price);
+  if(p.mode !== 'buy') return '₹' + num(v) + '/mo';
+  return v >= 1e7 ? '₹' + (+(v/1e7).toFixed(2)) + ' Cr' : '₹' + (+(v/1e5).toFixed(1)) + ' L';
+};
+const fmtDate = d => new Date(d).toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'});
+const pub = path => sb.storage.from('property-images').getPublicUrl(path).data.publicUrl;
+const statusLabel = {pending:'Pending', approved:'Live', rejected:'Rejected', sold:'Sold', expired:'Expired'};
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+const S = {user:null, tab:'pending', status:'', q:'', enqStatus:'', cache:new Map(), list:[]};
+
+/* ---------- screens ---------- */
+function show(which){
+  $('#loginBox').hidden = which !== 'login';
+  $('#denied').hidden = which !== 'denied';
+  $('#app').hidden = which !== 'app';
+  $('#who').hidden = which === 'login';
+}
+
+/* ---------- boot and login ---------- */
+async function boot(){
+  const {data} = await sb.auth.getSession();
+  S.user = data.session ? data.session.user : null;
+  if(!S.user){ show('login'); return; }
+  $('#whoName').textContent = S.user.email || '';
+  const {data:prof} = await sb.from('profiles').select('role').eq('id', S.user.id).maybeSingle();
+  if(!prof || prof.role !== 'admin'){
+    $('#dEmail').textContent = S.user.email || '';
+    $('#dSql').textContent = `update public.profiles set role = 'admin'\nwhere id = '${S.user.id}';`;
+    show('denied'); return;
+  }
+  show('app');
+  await refresh();
+}
+async function login(){
+  const email = $('#l-email').value.trim(), password = $('#l-pass').value, err = $('#l-err');
+  err.textContent = '';
+  if(!email || !password){ err.textContent = 'Enter your email and password.'; return; }
+  const btn = $('#l-go'); btn.disabled = true;
+  const {error} = await sb.auth.signInWithPassword({email, password});
+  btn.disabled = false;
+  if(error){ err.textContent = error.message; return; }
+  $('#l-pass').value = '';
+  boot();
+}
+async function logout(){ await sb.auth.signOut(); S.user = null; show('login'); }
+
+/* ---------- stats ---------- */
+const count = (table, f) => {
+  let q = sb.from(table).select('*', {count:'exact', head:true});
+  if(f) q = f(q);
+  return q.then(r => r.count || 0);
+};
+async function loadStats(){
+  const [pending, live, rejected, sold, newEnq, users, boosts] = await Promise.all([
+    count('properties', q => q.eq('status','pending')),
+    count('properties', q => q.eq('status','approved')),
+    count('properties', q => q.eq('status','rejected')),
+    count('properties', q => q.eq('status','sold')),
+    count('enquiries',  q => q.eq('status','new')),
+    count('profiles'),
+    count('boost_requests', q => q.eq('status','pending'))
+  ]);
+  $('#boostDot').hidden = !boosts; $('#boostDot').textContent = boosts;
+  const cards = [
+    ['Waiting for review', pending, 'pending', '', pending > 0],
+    ['Live listings', live, 'listings', 'approved', false],
+    ['Rejected', rejected, 'listings', 'rejected', false],
+    ['Sold', sold, 'listings', 'sold', false],
+    ['New enquiries', newEnq, 'enquiries', 'new', false],
+    ['Users', users, 'users', '', false]
+  ];
+  $('#stats').innerHTML = cards.map(c =>
+    `<button class="stat${c[4] ? ' hot' : ''}" type="button" data-go="${c[2]}" data-filter="${c[3]}"><b>${c[1]}</b><span>${c[0]}</span></button>`).join('');
+  $('#pendDot').hidden = !pending; $('#pendDot').textContent = pending;
+}
+
+/* ---------- tabs ---------- */
+function setTab(t){
+  S.tab = t;
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
+  loadTab();
+}
+async function refresh(){ await Promise.all([loadStats(), loadTab()]); }
+async function loadTab(){
+  const p = $('#panel'); p.innerHTML = '<p class="muted">Loading</p>';
+  try{
+    if(S.tab === 'pending') await loadPending();
+    else if(S.tab === 'listings') await loadListings();
+    else if(S.tab === 'boosts') await loadBoosts();
+    else if(S.tab === 'enquiries') await loadEnquiries();
+    else await loadUsers();
+  } catch(e){ p.innerHTML = `<div class="empty">Could not load this section.<br><small>${esc(e.message)}</small></div>`; }
+}
+
+/* ---------- boost requests (paid featured listings) ---------- */
+S.boostStatus = 'pending'; S.boosts = new Map();
+async function loadBoosts(){
+  let q = sb.from('boost_requests')
+    .select('*, properties!property_id(title, city, locality, is_featured, featured_until), profiles!user_id(full_name)')
+    .order('created_at', {ascending:true}).limit(200);
+  if(S.boostStatus) q = q.eq('status', S.boostStatus);
+  const {data, error} = await q;
+  if(error){
+    if(/boost_requests/.test(error.message)) throw new Error('Run plotify_boosts.sql in Supabase first. ' + error.message);
+    throw error;
+  }
+  data.forEach(r => S.boosts.set(r.id, r));
+  $('#panel').innerHTML = `<div class="bar">
+      <select class="in" id="bStatus" aria-label="Boost status">
+        ${[['pending','Waiting for confirmation'],['approved','Approved'],['rejected','Rejected'],['','All']].map(o => `<option value="${o[0]}" ${S.boostStatus === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}
+      </select></div>` +
+    (data.length ? data.map(r => {
+      const p = r.properties || {};
+      return `<div class="row">
+        <div><b>₹${num(r.amount)} for ${r.days} days</b><span class="st ${r.status}">${esc(r.status)}</span>
+          <div>${esc(p.title || 'Removed listing')}${p.city ? ', ' + esc(p.locality) + ', ' + esc(p.city) : ''}</div>
+          <div class="muted">By ${esc((r.profiles || {}).full_name || 'Unknown')}, ${fmtDate(r.created_at)}</div>
+          <div>UTR: <b>${esc(r.utr)}</b></div>
+          ${r.note ? `<div class="muted">Note: ${esc(r.note)}</div>` : ''}</div>
+        ${r.status === 'pending' ? `<div class="pc-actions" style="margin:0">
+          <button class="btn primary small" data-bact="approve" data-id="${r.id}">Payment received</button>
+          <button class="btn danger small" data-bact="reject" data-id="${r.id}">Reject</button></div>` : ''}</div>`;
+    }).join('') : '<div class="empty">No boost requests here.</div>');
+}
+function doBoost(act, id){
+  const r = S.boosts.get(id); if(!r) return;
+  if(act === 'approve'){
+    openAction({
+      title: 'Confirm payment',
+      html: `<p style="margin-top:0">Check your bank or UPI app. Approve only if you received <b>₹${num(r.amount)}</b> with UTR <b>${esc(r.utr)}</b>.</p>
+        <p class="muted">The listing will be featured for ${r.days} days.</p>`,
+      cta: 'Approve and feature',
+      onOk: async () => {
+        const p = r.properties || {};
+        const base = (p.is_featured && p.featured_until && new Date(p.featured_until) > new Date()) ? new Date(p.featured_until) : new Date();
+        const until = new Date(base.getTime() + r.days * 864e5).toISOString();
+        let e = (await sb.from('properties').update({is_featured:true, featured_until:until}).eq('id', r.property_id)).error;
+        if(e) return e.message;
+        e = (await sb.from('boost_requests').update({status:'approved', decided_at:new Date().toISOString()}).eq('id', id)).error;
+        if(e) return e.message;
+        toast('Listing featured for ' + r.days + ' days');
+        await refresh();
+      }
+    });
+  } else {
+    openAction({
+      title: 'Reject boost request',
+      html: `<label class="f" for="bNote">Reason (optional)</label><textarea class="in" id="bNote" rows="2" maxlength="200" placeholder="Payment not received"></textarea>`,
+      cta: 'Reject', danger: true,
+      onOk: async () => {
+        const {error} = await sb.from('boost_requests').update({status:'rejected', note:$('#bNote').value.trim() || null, decided_at:new Date().toISOString()}).eq('id', id);
+        if(error) return error.message;
+        toast('Request rejected');
+        await refresh();
+      }
+    });
+  }
+}
+
+/* ---------- properties ---------- */
+async function fetchProps(filter, asc){
+  const base = 'full_name, phone, role, rera_number';
+  let lastErr = null;
+  for(const cols of [base + ', email', base]){
+    let q = sb.from('properties').select(`*, property_images(path, position), profiles!owner_id(${cols})`)
+      .order('created_at', {ascending:!!asc}).limit(150);
+    if(filter) q = filter(q);
+    const r = await q;
+    if(!r.error){ r.data.forEach(p => S.cache.set(p.id, p)); return r.data; }
+    lastErr = r.error;
+  }
+  throw lastErr;
+}
+function isFeatured(p){ return p.is_featured && (!p.featured_until || new Date(p.featured_until) > new Date()); }
+
+function pcard(p){
+  const imgs = (p.property_images || []).slice().sort((a,b) => a.position - b.position).map(i => pub(i.path));
+  const o = p.profiles || {};
+  const feat = isFeatured(p);
+  const acts = [];
+  if(p.status === 'pending') acts.push(`<button class="btn primary small" data-act="approve" data-id="${p.id}">Approve</button>`, `<button class="btn danger small" data-act="reject" data-id="${p.id}">Reject</button>`);
+  if(p.status === 'approved'){
+    acts.push(`<button class="btn small" data-act="verify" data-id="${p.id}">${p.is_verified ? 'Remove verified' : 'Mark verified'}</button>`,
+              `<button class="btn small" data-act="feature" data-id="${p.id}">${feat ? 'Change featured' : 'Feature'}</button>`,
+              `<button class="btn danger small" data-act="reject" data-id="${p.id}">Take down</button>`);
+  }
+  if(['rejected','sold','expired'].includes(p.status)) acts.push(`<button class="btn small" data-act="approve" data-id="${p.id}">Make live again</button>`);
+  acts.push(`<button class="btn danger small" data-act="delete" data-id="${p.id}">Delete</button>`);
+  return `<article class="pc">
+    <div class="pc-top">
+      ${imgs[0] ? `<img class="pc-img" src="${esc(imgs[0])}" alt="" loading="lazy">` : '<div class="pc-img none">No photo</div>'}
+      <div>
+        <div class="pc-title">${esc(p.title)}<span class="st ${esc(p.status)}">${esc(statusLabel[p.status] || p.status)}</span>${p.is_verified ? '<span class="tag ok">Verified</span>' : ''}${feat ? '<span class="tag ft">Featured</span>' : ''}</div>
+        <div class="pc-price">${esc(money(p))} <small>${esc(p.type)}, ${esc(p.mode)}</small></div>
+        <div class="muted">${esc(p.locality)}, ${esc(p.city)}, ${num(p.area_sqft)} sq ft${p.bhk ? ', ' + p.bhk + ' BHK' : ''}</div>
+        <div class="muted">By ${esc(o.full_name || 'Unknown')}${o.email ? ', ' + esc(o.email) : ''}, posted ${fmtDate(p.created_at)}</div>
+      </div>
+    </div>
+    <details>
+      <summary>Details and photos</summary>
+      <p>${p.description ? esc(p.description) : '<span class="muted">No description.</span>'}</p>
+      ${p.amenities && p.amenities.length ? `<p><b>Amenities:</b> ${p.amenities.map(esc).join(', ')}</p>` : ''}
+      ${p.rera_number || o.rera_number ? `<p><b>RERA:</b> ${esc(p.rera_number || o.rera_number)}</p>` : ''}
+      ${p.address ? `<p><b>Address:</b> ${esc(p.address)}</p>` : ''}
+      ${p.reject_reason ? `<p><b>Reject reason:</b> ${esc(p.reject_reason)}</p>` : ''}
+      ${imgs.length ? `<div class="gal">${imgs.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="" loading="lazy"></a>`).join('')}</div>` : ''}
+    </details>
+    <div class="pc-actions">${acts.join('')}</div>
+  </article>`;
+}
+
+async function loadPending(){
+  const rows = await fetchProps(q => q.eq('status','pending'), true);
+  $('#panel').innerHTML = rows.length ? rows.map(pcard).join('') : '<div class="empty">Nothing is waiting for review. New listings will appear here.</div>';
+}
+async function loadListings(){
+  const p = $('#panel');
+  p.innerHTML = `<div class="bar">
+      <select class="in" id="fStatus" aria-label="Status">
+        <option value="">All statuses</option>
+        ${Object.keys(statusLabel).map(k => `<option value="${k}" ${S.status === k ? 'selected' : ''}>${statusLabel[k]}</option>`).join('')}
+      </select>
+      <input class="in" id="fQ" type="search" placeholder="Search title, city, locality, owner" value="${esc(S.q)}">
+    </div><div id="list"></div>`;
+  S.list = await fetchProps(S.status ? q => q.eq('status', S.status) : null, false);
+  renderList();
+}
+function renderList(){
+  const q = S.q.trim().toLowerCase();
+  const rows = S.list.filter(p => !q || (p.title + ' ' + p.city + ' ' + p.locality + ' ' + ((p.profiles || {}).full_name || '')).toLowerCase().includes(q));
+  $('#list').innerHTML = rows.length ? rows.map(pcard).join('') : '<div class="empty">No listings match.</div>';
+}
+
+/* ---------- enquiries ---------- */
+async function loadEnquiries(){
+  const p = $('#panel');
+  let q = sb.from('enquiries').select('*, properties(title, city, locality)').order('created_at', {ascending:false}).limit(200);
+  if(S.enqStatus) q = q.eq('status', S.enqStatus);
+  const {data, error} = await q;
+  if(error) throw error;
+  p.innerHTML = `<div class="bar">
+      <select class="in" id="eStatus" aria-label="Enquiry status">
+        <option value="">All enquiries</option>
+        ${['new','contacted','closed'].map(k => `<option value="${k}" ${S.enqStatus === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}
+      </select></div>` +
+    (data.length ? data.map(e => `<div class="row">
+      <div><b>${esc(e.name)}</b>, <a href="tel:${esc(e.phone)}">${esc(e.phone)}</a>
+        <div class="muted">On ${esc((e.properties || {}).title || 'a removed listing')}${e.properties ? ', ' + esc(e.properties.locality) + ', ' + esc(e.properties.city) : ''}, ${fmtDate(e.created_at)}</div>
+        ${e.message ? `<div>${esc(e.message)}</div>` : ''}</div>
+      <select class="in" data-enq="${e.id}" aria-label="Status of enquiry from ${esc(e.name)}">
+        ${['new','contacted','closed'].map(k => `<option value="${k}" ${e.status === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}
+      </select></div>`).join('') : '<div class="empty">No enquiries yet.</div>');
+}
+
+/* ---------- users ---------- */
+async function loadUsers(){
+  const {data, error} = await sb.from('profiles').select('*').order('created_at', {ascending:false}).limit(200);
+  if(error) throw error;
+  $('#panel').innerHTML = data.length ? data.map(u => {
+    const self = u.id === S.user.id;
+    return `<div class="row">
+      <div><b>${esc(u.full_name || 'No name')}</b>${self ? ' (you)' : ''}
+        <div class="muted">${u.email ? esc(u.email) + ', ' : ''}${u.phone ? esc(u.phone) + ', ' : ''}joined ${fmtDate(u.created_at)}</div></div>
+      <select class="in" data-role="${esc(u.id)}" data-name="${esc(u.full_name || u.email || 'this user')}" ${self ? 'disabled' : ''} aria-label="Role of ${esc(u.full_name || 'user')}">
+        ${['user','owner','agent','admin'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r[0].toUpperCase() + r.slice(1)}</option>`).join('')}
+      </select></div>`;
+  }).join('') : '<div class="empty">No users yet.</div>';
+}
+
+/* ---------- action dialog ---------- */
+let actHandler = null;
+function openAction({title, html, cta, danger, onOk, onCancel}){
+  $('#actTitle').textContent = title;
+  $('#actBody').innerHTML = html || '';
+  $('#actErr').textContent = '';
+  const ok = $('#actOk'); ok.textContent = cta || 'Confirm'; ok.className = 'btn ' + (danger ? 'danger' : 'primary');
+  actHandler = onOk; actCancelHandler = onCancel || null;
+  $('#act').showModal();
+}
+let actCancelHandler = null;
+$('#actCancel').addEventListener('click', () => { $('#act').close(); if(actCancelHandler) actCancelHandler(); });
+$('#act').addEventListener('cancel', () => { if(actCancelHandler) actCancelHandler(); });
+$('#actOk').addEventListener('click', async () => {
+  if(!actHandler) return;
+  const b = $('#actOk'); b.disabled = true;
+  try{
+    const msg = await actHandler();
+    if(msg){ $('#actErr').textContent = msg; return; }
+    $('#act').close();
+  } catch(e){ $('#actErr').textContent = e.message; }
+  finally{ b.disabled = false; }
+});
+
+async function updateProp(id, patch, okMsg){
+  const {error} = await sb.from('properties').update(patch).eq('id', id);
+  if(error) throw error;
+  toast(okMsg);
+  await refresh();
+}
+
+/* ---------- property actions ---------- */
+function doAct(act, id){
+  const p = S.cache.get(id); if(!p) return;
+  if(act === 'approve'){
+    updateProp(id, {status:'approved', reject_reason:null}, 'Listing is live').catch(e => toast(e.message));
+  }
+  else if(act === 'verify'){
+    updateProp(id, {is_verified:!p.is_verified}, p.is_verified ? 'Verified badge removed' : 'Marked as verified').catch(e => toast(e.message));
+  }
+  else if(act === 'reject'){
+    const reasons = ['Incomplete details','Photos missing or unclear','Looks like a duplicate','Price looks wrong','Could not verify the owner'];
+    openAction({
+      title: p.status === 'approved' ? 'Take down listing' : 'Reject listing',
+      html: `<p class="muted" style="margin-top:0">${esc(p.title)}. The owner will see this reason.</p>
+        <div class="chips">${reasons.map(r => `<button type="button" class="chip" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+        <label class="f" for="rReason">Reason</label><textarea class="in" id="rReason" rows="3" maxlength="300"></textarea>`,
+      cta: 'Reject', danger: true,
+      onOk: async () => {
+        const reason = $('#rReason').value.trim();
+        if(reason.length < 3) return 'Add a short reason.';
+        await updateProp(id, {status:'rejected', reject_reason:reason, is_featured:false, featured_until:null}, 'Listing rejected');
+      }
+    });
+  }
+  else if(act === 'feature'){
+    const cur = isFeatured(p);
+    openAction({
+      title: 'Feature this listing',
+      html: `<p class="muted" style="margin-top:0">Featured listings show first, with a Featured badge.</p>
+        <label class="f" for="fDays">Feature for</label>
+        <select class="in" id="fDays"><option value="7">7 days</option><option value="15">15 days</option><option value="30" selected>30 days</option><option value="90">90 days</option>${cur ? '<option value="0">Remove featured</option>' : ''}</select>`,
+      cta: 'Save',
+      onOk: async () => {
+        const d = +$('#fDays').value;
+        await updateProp(id, d ? {is_featured:true, featured_until:new Date(Date.now() + d*864e5).toISOString()} : {is_featured:false, featured_until:null},
+          d ? 'Featured for ' + d + ' days' : 'Featured removed');
+      }
+    });
+  }
+  else if(act === 'delete'){
+    openAction({
+      title: 'Delete listing?',
+      html: `<p style="margin-top:0"><b>${esc(p.title)}</b> and its photos, saved entries and enquiries will be removed for good.</p>`,
+      cta: 'Delete forever', danger: true,
+      onOk: async () => {
+        const paths = (p.property_images || []).map(i => i.path);
+        if(paths.length) await sb.storage.from('property-images').remove(paths).catch(() => {});
+        const {error} = await sb.from('properties').delete().eq('id', id);
+        if(error) return error.message;
+        toast('Listing deleted');
+        await refresh();
+      }
+    });
+  }
+}
+
+/* ---------- wiring ---------- */
+$('#l-go').addEventListener('click', login);
+$('#l-pass').addEventListener('keydown', e => { if(e.key === 'Enter') login(); });
+$('#logout').addEventListener('click', logout);
+$('#dOut').addEventListener('click', logout);
+$('#dCopy').addEventListener('click', async () => {
+  try{ await navigator.clipboard.writeText($('#dSql').textContent); toast('SQL copied'); }
+  catch(e){ toast('Press and hold the SQL to copy it'); }
+});
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if(b) setTab(b.dataset.tab); });
+$('#stats').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if(!b) return;
+  if(b.dataset.go === 'listings') S.status = b.dataset.filter;
+  if(b.dataset.go === 'enquiries') S.enqStatus = b.dataset.filter;
+  setTab(b.dataset.go);
+});
+$('#panel').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if(b){ doAct(b.dataset.act, +b.dataset.id); return; }
+  const bb = e.target.closest('[data-bact]'); if(bb) doBoost(bb.dataset.bact, +bb.dataset.id);
+});
+$('#panel').addEventListener('input', e => {
+  if(e.target.id === 'fQ'){ S.q = e.target.value; renderList(); }
+});
+$('#panel').addEventListener('change', async e => {
+  const t = e.target;
+  if(t.id === 'fStatus'){ S.status = t.value; loadTab(); return; }
+  if(t.id === 'eStatus'){ S.enqStatus = t.value; loadTab(); return; }
+  if(t.id === 'bStatus'){ S.boostStatus = t.value; loadTab(); return; }
+  if(t.dataset.enq){
+    const {error} = await sb.from('enquiries').update({status:t.value}).eq('id', t.dataset.enq);
+    if(error) toast(error.message); else { toast('Enquiry updated'); loadStats(); }
+    return;
+  }
+  if(t.dataset.role){
+    const role = t.value, id = t.dataset.role, name = t.dataset.name;
+    const apply = async () => {
+      const {error} = await sb.from('profiles').update({role}).eq('id', id);
+      if(error) return error.message;
+      toast('Role updated'); loadTab();
+    };
+    if(role === 'admin'){
+      openAction({title:'Make admin?', html:`<p style="margin-top:0"><b>${esc(name)}</b> will be able to approve, reject and delete any listing and see all users and enquiries.</p>`, cta:'Make admin', onOk:apply, onCancel:() => loadTab()});
+    } else { const m = await apply(); if(m) { toast(m); loadTab(); } }
+  }
+});
+$('#act').addEventListener('click', e => {
+  const c = e.target.closest('[data-reason]');
+  if(c){ $('#rReason').value = c.dataset.reason; }
+});
+
+sb.auth.onAuthStateChange((_event, session) => {
+  const u = session ? session.user : null;
+  if((u && u.id) !== (S.user && S.user.id)) setTimeout(boot, 0);
+});
+boot();
+</script>
+</body>
+</html>
