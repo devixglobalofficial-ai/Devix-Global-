@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>/* on-screen error box, so problems are visible on a phone */
+(function(){function show(m){try{var d=document.getElementById('dvx-err');if(!d){d=document.createElement('div');d.id='dvx-err';d.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99999;background:#3a1114;color:#ffb4b6;font:12px/1.4 monospace;padding:8px 12px;white-space:pre-wrap;max-height:40vh;overflow:auto';(document.body||document.documentElement).appendChild(d)}d.textContent+=m+'\n'}catch(e){}}
+window.addEventListener('error',function(e){show('Error: '+e.message+(e.filename?' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':''))});
+window.addEventListener('unhandledrejection',function(e){show('Promise error: '+(e.reason&&e.reason.message||e.reason))})})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Devix Capital | Trade gold, crypto and forex</title>
@@ -18,86 +22,156 @@ window.DEVIX_CONFIG={
 };
 
 /* ---- data layer ---- */
-/* Devix Capital data layer on Supabase.
-   Pages call a small synchronous API (DVX.me, DVX.users, DVX.txOf ...) that reads an in-memory cache.
-   The cache is loaded once (await DVX.ready) and refreshed every few seconds. Writes go to Supabase.
-   Anything that touches money (deposits, withdrawals, KYC approval, balance adjustment) runs through
-   SQL functions, so a user cannot change it from the browser. See supabase-setup.sql. */
+/* Devix Capital data layer on Supabase (v2).
+   Pages read an in-memory cache with small synchronous calls (DVX.me, DVX.accountsOf, DVX.txOf ...).
+   The cache loads once (await DVX.ready) and refreshes every few seconds. Money-related writes
+   (deposits, withdrawals, transfers, KYC approval, account opening, admin actions) go through SQL
+   functions, so they cannot be changed from the browser. See supabase-setup.sql and supabase-update.sql. */
 (function(){
  const CFG=window.DEVIX_CONFIG||{};
  const fmt=d=>new Date(d).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
- let sb=null,C={me:null,users:[],tx:[]},busy=0;
- const U=r=>({id:r.id,role:r.role,name:r.name,email:r.email,acct:r.acct,funded:+r.funded,pnl:+r.pnl,bal:+r.funded+ +r.pnl,kyc:r.kyc||[0,0,0],frozen:!!r.frozen,rev:r.rev||0,joined:fmt(r.created_at),pos:r.pos||[],pend:r.pend||[],hist:r.hist||[],al:r.al||[]});
+ const EMPTY=()=>({me:null,users:[],tx:[],accts:[],events:[],audit:[],aal:'aal1',next:'aal1',totp:null});
+ let sb=null,C=EMPTY(),busy=0;
+ const U=r=>({id:r.id,role:r.role,name:r.name,email:r.email,acct:r.acct,funded:+r.funded,kyc:r.kyc||[0,0,0],frozen:!!r.frozen,rev:r.rev||0,joined:fmt(r.created_at)});
  const T=r=>({id:r.id,uid:r.uid,ref:r.ref,type:r.type,method:r.method,amt:+r.amt,status:r.status,time:fmt(r.created_at)});
+ const A=r=>({id:r.id,uid:r.uid,no:r.acct_no,kind:r.kind,name:r.name,lev:r.leverage,invested:+r.invested,pnl:+r.pnl,bal:+r.invested+ +r.pnl,pos:r.pos||[],pend:r.pend||[],hist:r.hist||[],al:r.al||[],archived:!!r.archived,created:fmt(r.created_at)});
+ const E=r=>({id:r.id,uid:r.uid,device:r.device,time:fmt(r.created_at),ended:r.ended_at?fmt(r.ended_at):null});
+ const AU=r=>({id:r.id,admin:r.admin_email||'',action:r.action,target:r.target,detail:r.detail||{},time:fmt(r.created_at)});
+ const COLS='id,uid,acct_no,kind,name,leverage,invested,pnl,pos,pend,hist,al,archived,created_at';
+ const device=()=>{const u=navigator.userAgent||'';
+  const b=/Edg\//.test(u)?'Edge':/OPR\//.test(u)?'Opera':/SamsungBrowser/.test(u)?'Samsung Browser':/Chrome\//.test(u)?'Chrome':/Firefox\//.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'Browser';
+  const o=/Android/.test(u)?'Android':/iPhone|iPad/.test(u)?'iOS':/Windows/.test(u)?'Windows':/Mac OS/.test(u)?'macOS':/Linux/.test(u)?'Linux':'Device';
+  return (/Mobi|Android|iPhone/.test(u)?'Mobile':'Desktop')+' · '+b+' on '+o};
+ const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
 
  async function load(){
   const {data:{session}}=await sb.auth.getSession();
-  if(!session){C={me:null,users:[],tx:[]};return}
+  if(!session){C=EMPTY();return}
   const p=await sb.from('profiles').select('*').eq('id',session.user.id).single();
   if(p.error||!p.data)return;
-  const me=U(p.data);let users=[me],tx;
-  if(me.role==='admin'){
-   const a=await sb.from('profiles').select('*').order('created_at');if(a.data)users=a.data.map(U);
-   tx=await sb.from('transactions').select('*').order('created_at',{ascending:false});
-  }else tx=await sb.from('transactions').select('*').eq('uid',me.id).order('created_at',{ascending:false});
-  C={me:me.id,users,tx:(tx.data||[]).map(T)};
+  const me=U(p.data);
+  const lv=await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  const fl=await sb.auth.mfa.listFactors();
+  const totp=((fl.data&&fl.data.totp)||[]).find(f=>f.status==='verified')||null;
+  const adm=me.role==='admin';
+  const [us,tx,ac,ev,au]=await Promise.all([
+   adm?sb.from('profiles').select('*').order('created_at'):Promise.resolve({data:[p.data]}),
+   adm?sb.from('transactions').select('*').order('created_at',{ascending:false}):sb.from('transactions').select('*').eq('uid',me.id).order('created_at',{ascending:false}),
+   adm?sb.from('accounts').select(COLS).order('created_at'):sb.from('accounts').select(COLS).eq('uid',me.id).order('created_at'),
+   sb.from('login_events').select('*').eq('uid',me.id).order('created_at',{ascending:false}).limit(30),
+   adm?sb.from('audit_log').select('*').order('created_at',{ascending:false}).limit(200):Promise.resolve({data:[]})]);
+  C={me:me.id,users:(us.data||[p.data]).map(U),tx:(tx.data||[]).map(T),accts:(ac.data||[]).map(A),events:(ev.data||[]).map(E),audit:(au.data||[]).map(AU),
+     aal:(lv.data&&lv.data.currentLevel)||'aal1',next:(lv.data&&lv.data.nextLevel)||'aal1',totp};
  }
  const ok=()=>sb?null:{err:'Supabase is not set up yet. Add your project URL and key in devix-config.js.'};
  const rpc=async(fn,args)=>{const r=await sb.rpc(fn,args);if(r.error)throw r.error;return r.data};
+ /* run an rpc that returns {ok}|{err}; reload the cache; keep saves paused meanwhile */
+ async function act(fn,args,onOk){
+  if(ok())return ok();busy++;
+  try{const r=await rpc(fn,args);if(r&&r.err)return r;await load();if(onOk)onOk();return{ok:true}}
+  catch(e){return{err:e.message||'Request failed.'}}finally{busy--}
+ }
+ async function finishLogin(){
+  await load();const me=D.me();if(!me)return{err:'Profile not found. Run supabase-setup.sql first.'};
+  try{const id=await rpc('log_login',{p_device:device()});lsSet('dvx_ev',id)}catch(e){}
+  await load();return{user:D.me()};
+ }
 
  const D={
   error:null,
-  users:()=>C.users,
-  get:id=>C.users.find(u=>u.id===id)||null,
-  me:()=>C.me?D.get(C.me):null,
-  txAll:()=>C.tx,
-  txOf:uid=>C.tx.filter(t=>t.uid===uid),
+  users:()=>C.users,get:id=>C.users.find(u=>u.id===id)||null,me:()=>C.me?D.get(C.me):null,
+  txAll:()=>C.tx,txOf:uid=>C.tx.filter(t=>t.uid===uid),
+  accounts:()=>C.accts,accountsOf:uid=>C.accts.filter(a=>a.uid===uid),account:id=>C.accts.find(a=>a.id===id)||null,
+  events:()=>C.events,currentEvent:()=>lsGet('dvx_ev'),audit:()=>C.audit,
+  aal:()=>C.aal,needsMfa:()=>C.next==='aal2'&&C.aal!=='aal2',totp:()=>C.totp,
   money:n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),
+  refresh:()=>sb&&C.me?load().catch(()=>{}):Promise.resolve(),
 
+  /* ---- auth ---- */
   async register(name,email,pass){
    if(ok())return ok();
    email=(email||'').trim().toLowerCase();name=(name||'').trim();
    if(name.length<2)return{err:'Enter your full name.'};
    if(!/^\S+@\S+\.\S+$/.test(email))return{err:'Enter a valid email address.'};
-   if((pass||'').length<6)return{err:'Password must be at least 6 characters.'};
+   if((pass||'').length<8)return{err:'Password must be at least 8 characters.'};
    const r=await sb.auth.signUp({email,password:pass,options:{data:{name}}});
    if(r.error)return{err:r.error.message};
    if(!r.data.session)return{err:'Account created. Check your email to confirm it, then log in.'};
-   await load();return D.me()?{user:D.me()}:{err:'Account created but the profile was not found. Run supabase-setup.sql first.'};
+   return finishLogin();
   },
   async login(email,pass){
    if(ok())return ok();
    const r=await sb.auth.signInWithPassword({email:(email||'').trim().toLowerCase(),password:pass});
    if(r.error)return{err:r.error.message==='Invalid login credentials'?'Wrong email or password.':r.error.message};
-   await load();return D.me()?{user:D.me()}:{err:'Profile not found. Run supabase-setup.sql first.'};
+   const lv=await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+   if(lv.data&&lv.data.nextLevel==='aal2'&&lv.data.currentLevel!=='aal2'){
+    const f=await sb.auth.mfa.listFactors();const t=((f.data&&f.data.totp)||[]).find(x=>x.status==='verified');
+    if(t)return{mfa:true,factorId:t.id};
+   }
+   return finishLogin();
   },
-  async logout(){try{if(sb)await sb.auth.signOut()}catch(e){}C={me:null,users:[],tx:[]}},
+  async verifyLogin(factorId,code){
+   const c=await sb.auth.mfa.challenge({factorId});if(c.error)return{err:c.error.message};
+   const v=await sb.auth.mfa.verify({factorId,challengeId:c.data.id,code:String(code||'').trim()});
+   if(v.error)return{err:'That code is not right. Try the newest code from your app.'};
+   return finishLogin();
+  },
+  async logout(){
+   try{if(sb){const ev=lsGet('dvx_ev');if(ev)await rpc('end_session',{p_id:ev});await sb.auth.signOut()}}catch(e){}
+   lsDel('dvx_ev');C=EMPTY();
+  },
+  async logoutAll(){
+   try{await rpc('end_all_sessions',{});await sb.auth.signOut({scope:'global'})}catch(e){}
+   lsDel('dvx_ev');C=EMPTY();
+  },
+  async changePassword(oldP,newP){
+   const me=D.me();if(!me)return{err:'Not logged in.'};
+   if((newP||'').length<8)return{err:'New password must be at least 8 characters.'};
+   if(newP===oldP)return{err:'Choose a different password.'};
+   const t=await sb.auth.signInWithPassword({email:me.email,password:oldP});
+   if(t.error)return{err:'Your old password is not correct.'};
+   const u=await sb.auth.updateUser({password:newP});
+   return u.error?{err:u.error.message}:{ok:true};
+  },
 
-  /* the terminal saves trading data here. Balance is stored as realized P/L on top of admin-controlled funds. */
-  patch(uid,f){
-   const u=D.get(uid);if(!u||uid!==C.me)return u;
-   const loc={...f};if(busy>0)delete loc.bal;
-   Object.assign(u,loc);
-   const up={};['pos','pend','hist','al'].forEach(k=>{if(loc[k]!==undefined)up[k]=loc[k]});
-   if(loc.bal!==undefined){u.pnl=loc.bal-u.funded;up.pnl=u.pnl}
-   if(Object.keys(up).length)sb.from('profiles').update(up).eq('id',uid).then(()=>{});
-   return u;
+  /* ---- two-factor (authenticator app) ---- */
+  async enroll2fa(){
+   const f=await sb.auth.mfa.listFactors();
+   for(const x of ((f.data&&f.data.all)||[]))if(x.status!=='verified')await sb.auth.mfa.unenroll({factorId:x.id});
+   const r=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'Devix '+Date.now()});
+   if(r.error)return{err:r.error.message};
+   return{factorId:r.data.id,qr:r.data.totp.qr_code,secret:r.data.totp.secret};
   },
-  /* user actions. onOk runs after the cache is reloaded, while saves are paused, so the balance stays consistent */
-  async requestTx(type,method,amt,onOk){
-   busy++;
-   try{const r=await rpc('user_request_tx',{p_type:type,p_method:method,p_amt:amt});
-    if(r&&r.err)return r;await load();if(onOk)onOk();return{ok:true};
-   }catch(e){return{err:e.message||'Request failed.'}}finally{busy--}
+  async confirm2fa(factorId,code){
+   const c=await sb.auth.mfa.challenge({factorId});if(c.error)return{err:c.error.message};
+   const v=await sb.auth.mfa.verify({factorId,challengeId:c.data.id,code:String(code||'').trim()});
+   if(v.error)return{err:'That code is not right. Try the newest code from your app.'};
+   await load();return{ok:true};
   },
-  async submitKyc(i){try{await rpc('user_submit_kyc',{p_idx:i})}catch(e){}},
+  async disable2fa(factorId){const r=await sb.auth.mfa.unenroll({factorId});if(r.error)return{err:r.error.message};await load();return{ok:true}},
 
-  /* admin actions */
-  async _a(fn,args){busy++;try{await rpc(fn,args);await load();return{ok:true}}catch(e){return{err:e.message||'Action failed.'}}finally{busy--}},
-  adminTx:(id,approve)=>D._a('admin_tx',{p_id:id,p_approve:approve}),
-  adminKyc:(uid,i,v)=>D._a('admin_kyc',{p_uid:uid,p_idx:i,p_val:v}),
-  adminAdjust:(uid,amt)=>D._a('admin_adjust',{p_uid:uid,p_amt:amt}),
-  adminFreeze:(uid,flag)=>D._a('admin_freeze',{p_uid:uid,p_flag:flag})
+  /* ---- trading accounts ---- */
+  openAccount:(kind,name,lev,tpw,topup,onOk)=>act('open_account',{p_kind:kind,p_name:name,p_lev:lev,p_tpw:tpw,p_topup:topup||0},onOk),
+  archive:(id,flag)=>act('set_archived',{p_id:id,p_flag:flag}),
+  transfer:(id,dir,amt,onOk)=>act('transfer_funds',{p_id:id,p_dir:dir,p_amt:amt},onOk),
+  async verifyAcctPw(id,pw){try{return !!(await rpc('verify_account_pw',{p_id:id,p_pw:pw}))}catch(e){return false}},
+  /* the terminal saves one account's trading state here (balance is stored as realized P/L) */
+  saveAcct(id,f){
+   const a=D.account(id);if(!a||busy>0)return;
+   const up={};['pos','pend','hist','al'].forEach(k=>{if(f[k]!==undefined){up[k]=f[k];a[k]=f[k]}});
+   if(f.bal!==undefined){a.pnl=f.bal-a.invested;a.bal=f.bal;up.pnl=a.pnl}
+   if(Object.keys(up).length)sb.from('accounts').update(up).eq('id',id).then(()=>{});
+  },
+
+  /* ---- money requests and KYC ---- */
+  requestTx:(type,method,amt,onOk)=>act('user_request_tx',{p_type:type,p_method:method,p_amt:amt},onOk),
+  async submitKyc(i){try{await rpc('user_submit_kyc',{p_idx:i});await load()}catch(e){}},
+
+  /* ---- admin ---- */
+  adminTx:(id,approve)=>act('admin_tx',{p_id:id,p_approve:approve}),
+  adminKyc:(uid,i,v)=>act('admin_kyc',{p_uid:uid,p_idx:i,p_val:v}),
+  adminAdjust:(uid,amt)=>act('admin_adjust',{p_uid:uid,p_amt:amt}),
+  adminFreeze:(uid,flag)=>act('admin_freeze',{p_uid:uid,p_flag:flag})
  };
 
  D.ready=(async()=>{
@@ -122,7 +196,7 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
 <header class="sticky top-0 z-30 backdrop-blur bg-[#09090d]/85 border-b border-[#1a1824]">
  <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
   <a href="#top" class="flex items-center gap-2"><span class="w-8 h-8 rounded bg-[#d4af37] text-black font-black grid place-items-center">D</span><span class="font-semibold tracking-tight">Devix Capital</span></a>
-  <nav class="hidden md:flex items-center gap-7 text-sm text-[#aab3c0]"><a href="#markets" class="hover:text-white">Markets</a><a href="#platform" class="hover:text-white">Platform</a><a href="#how" class="hover:text-white">How it works</a></nav>
+  <nav class="hidden md:flex items-center gap-7 text-sm text-[#aab3c0]"><a href="#markets" class="hover:text-white">Markets</a><a href="#platform" class="hover:text-white">Platform</a><a href="#security" class="hover:text-white">Security</a><a href="#how" class="hover:text-white">How it works</a></nav>
   <div id="navBtns" class="flex items-center gap-2 text-sm"></div>
  </div>
 </header>
@@ -162,10 +236,20 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
     <div><h3 class="font-semibold">Pro-grade charts</h3><p class="mt-2 text-sm text-[#8b95a5]">Candlesticks powered by TradingView Lightweight Charts, with EMA, Bollinger Bands, RSI, trendlines and Fibonacci tools. Single view or four charts at once.</p></div>
     <div><h3 class="font-semibold">Fast order entry</h3><p class="mt-2 text-sm text-[#8b95a5]">Market and pending orders, a one-click mode, and take profit and stop loss on every trade. Right-click the chart to place a limit order at that price.</p></div>
     <div><h3 class="font-semibold">Risk tools built in</h3><p class="mt-2 text-sm text-[#8b95a5]">A risk calculator sizes your lots from the percent of balance you want to risk. A Kill Switch locks Buy and Sell in one tap.</p></div>
-    <div><h3 class="font-semibold">Wallet and history</h3><p class="mt-2 text-sm text-[#8b95a5]">Deposit and withdraw by UPI, USDT or card, and see every order and transaction in one place.</p></div>
+    <div><h3 class="font-semibold">Wallet and multiple accounts</h3><p class="mt-2 text-sm text-[#8b95a5]">Keep one wallet and open several Real and Demo accounts, each with its own leverage, balance and history. Move money between your wallet and any real account.</p></div>
     <div><h3 class="font-semibold">Price alerts</h3><p class="mt-2 text-sm text-[#8b95a5]">Set an alert at any price from the toolbar or the chart and get notified when the market reaches it.</p></div>
     <div><h3 class="font-semibold">KYC in three steps</h3><p class="mt-2 text-sm text-[#8b95a5]">Personal details, ID and proof of address, reviewed by our team.</p></div>
    </div>
+  </div>
+ </section>
+
+ <section id="security" class="max-w-6xl mx-auto px-4 py-16">
+  <h2 class="text-2xl md:text-3xl font-semibold tracking-tight">Built with your safety in mind</h2>
+  <div class="mt-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+   <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="font-medium">Two-factor login</div><p class="mt-2 text-sm text-[#8b95a5]">Protect your account with an authenticator app. Required for admins.</p></div>
+   <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="font-medium">Trading password</div><p class="mt-2 text-sm text-[#8b95a5]">Each trading account has its own password, separate from your login.</p></div>
+   <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="font-medium">Reviewed withdrawals</div><p class="mt-2 text-sm text-[#8b95a5]">Payouts need verified KYC and are approved by our team before they leave.</p></div>
+   <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="font-medium">Login history</div><p class="mt-2 text-sm text-[#8b95a5]">See your active devices and recent sign-ins, and log out everywhere in one tap.</p></div>
   </div>
  </section>
 
@@ -194,6 +278,7 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
    <div id="nameWrap" class="hidden"><label class="text-xs text-[#8b95a5]" for="fName">Full name</label><input id="fName" autocomplete="name" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5"></div>
    <label class="text-xs text-[#8b95a5]" for="fEmail">Email</label><input id="fEmail" type="email" autocomplete="email" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5">
    <label class="text-xs text-[#8b95a5]" for="fPass">Password</label><input id="fPass" type="password" autocomplete="current-password" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5">
+   <div id="mfaWrap" class="hidden"><p class="text-sm text-[#aab3c0] mb-2">Enter the 6-digit code from your authenticator app.</p><label class="text-xs text-[#8b95a5]" for="fCode">Authenticator code</label><input id="fCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5 text-center num tracking-widest"></div>
    <p id="err" class="hidden mb-3 text-sm text-[#ff9a9b]" role="alert"></p>
    <button id="sub" class="w-full py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">Log in</button>
   </form>
@@ -218,17 +303,35 @@ let mode='login';
 function setMode(m){mode=m;const s=m==='signup';
  $('mTitle').textContent=s?'Open an account':'Log in';$('sub').textContent=s?'Create account':'Log in';
  $('nameWrap').classList.toggle('hidden',!s);$('swText').textContent=s?'Already have an account?':'New to Devix Capital?';$('sw').textContent=s?'Log in':'Open an account';
- $('fPass').autocomplete=s?'new-password':'current-password';$('err').classList.add('hidden')}
+ $('fPass').autocomplete=s?'new-password':'current-password';$('fPass').placeholder=s?'At least 8 characters':'';$('err').classList.add('hidden');resetMfa()}
 function openM(m){setMode(m);$('modal').classList.remove('hidden');setTimeout(()=>(m==='signup'?$('fName'):$('fEmail')).focus(),0)}
 function closeM(){$('modal').classList.add('hidden')}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)openM(b.dataset.open)});
 $('mClose').onclick=closeM;$('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeM()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM()});
 $('sw').onclick=()=>setMode(mode==='login'?'signup':'login');
-$('form').addEventListener('submit',async e=>{e.preventDefault();$('sub').disabled=true;
- const r=await(mode==='signup'?DVX.register($('fName').value,$('fEmail').value,$('fPass').value):DVX.login($('fEmail').value,$('fPass').value));$('sub').disabled=false;
- if(r.err){$('err').textContent=r.err;$('err').classList.remove('hidden');return}
- location.href=r.user.role==='admin'?'admin.html':'terminal.html'});
+/* soft brute-force protection in this browser (the real limit is Supabase Auth rate limiting) */
+const FK='dvx_fail';
+const getF=()=>{try{return JSON.parse(localStorage.getItem(FK)||'{}')}catch(e){return{}}};
+const setF=v=>{try{localStorage.setItem(FK,JSON.stringify(v))}catch(e){}};
+let mfaFactor=null;
+function resetMfa(){mfaFactor=null;$('mfaWrap').classList.add('hidden');document.querySelectorAll('#form > label, #form > input').forEach(x=>x.classList.remove('hidden'));$('nameWrap').classList.toggle('hidden',mode!=='signup');$('sub').textContent=mode==='signup'?'Create account':'Log in'}
+function showErr(m){$('err').textContent=m;$('err').classList.remove('hidden')}
+$('form').addEventListener('submit',async e=>{e.preventDefault();$('err').classList.add('hidden');
+ const f=getF();if(f.until&&f.until>Date.now()){showErr('Too many wrong attempts. Try again in '+Math.ceil((f.until-Date.now())/1000)+' seconds.');return}
+ $('sub').disabled=true;let r;
+ try{
+  if(mfaFactor)r=await DVX.verifyLogin(mfaFactor,$('fCode').value);
+  else if(mode==='signup')r=await DVX.register($('fName').value,$('fEmail').value,$('fPass').value);
+  else r=await DVX.login($('fEmail').value,$('fPass').value);
+ }catch(x){r={err:'Something went wrong. Check your connection and try again.'}}
+ $('sub').disabled=false;
+ if(r.mfa){mfaFactor=r.factorId;document.querySelectorAll('#form > label, #form > input, #nameWrap').forEach(x=>x.classList.add('hidden'));$('mfaWrap').classList.remove('hidden');$('fCode').value='';$('fCode').focus();$('sub').textContent='Verify';return}
+ if(r.err){
+  if(mode==='login'||mfaFactor){const n=(f.n||0)+1;setF({n,until:n>=5?Date.now()+Math.min(900,60*Math.pow(2,n-5))*1000:0})}
+  showErr(r.err);return}
+ setF({});
+ location.href=r.user.role==='admin'?'admin.html':'terminal.html';});
 
 /* live ticker: Binance public stream (BTC, PAXG tracks gold, EUR) */
 const T=[['BTCUSDT','BTCUSD','Bitcoin',2],['PAXGUSDT','XAUUSD','Gold',2],['EURUSDT','EURUSD','Euro / US Dollar',5]];
