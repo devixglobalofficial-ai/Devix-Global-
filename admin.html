@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>/* on-screen error box, so problems are visible on a phone */
+(function(){function show(m){try{var d=document.getElementById('dvx-err');if(!d){d=document.createElement('div');d.id='dvx-err';d.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99999;background:#3a1114;color:#ffb4b6;font:12px/1.4 monospace;padding:8px 12px;white-space:pre-wrap;max-height:40vh;overflow:auto';(document.body||document.documentElement).appendChild(d)}d.textContent+=m+'\n'}catch(e){}}
+window.addEventListener('error',function(e){show('Error: '+e.message+(e.filename?' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':''))});
+window.addEventListener('unhandledrejection',function(e){show('Promise error: '+(e.reason&&e.reason.message||e.reason))})})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
@@ -21,86 +25,156 @@ window.DEVIX_CONFIG={
 };
 
 /* ---- data layer ---- */
-/* Devix Capital data layer on Supabase.
-   Pages call a small synchronous API (DVX.me, DVX.users, DVX.txOf ...) that reads an in-memory cache.
-   The cache is loaded once (await DVX.ready) and refreshed every few seconds. Writes go to Supabase.
-   Anything that touches money (deposits, withdrawals, KYC approval, balance adjustment) runs through
-   SQL functions, so a user cannot change it from the browser. See supabase-setup.sql. */
+/* Devix Capital data layer on Supabase (v2).
+   Pages read an in-memory cache with small synchronous calls (DVX.me, DVX.accountsOf, DVX.txOf ...).
+   The cache loads once (await DVX.ready) and refreshes every few seconds. Money-related writes
+   (deposits, withdrawals, transfers, KYC approval, account opening, admin actions) go through SQL
+   functions, so they cannot be changed from the browser. See supabase-setup.sql and supabase-update.sql. */
 (function(){
  const CFG=window.DEVIX_CONFIG||{};
  const fmt=d=>new Date(d).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
- let sb=null,C={me:null,users:[],tx:[]},busy=0;
- const U=r=>({id:r.id,role:r.role,name:r.name,email:r.email,acct:r.acct,funded:+r.funded,pnl:+r.pnl,bal:+r.funded+ +r.pnl,kyc:r.kyc||[0,0,0],frozen:!!r.frozen,rev:r.rev||0,joined:fmt(r.created_at),pos:r.pos||[],pend:r.pend||[],hist:r.hist||[],al:r.al||[]});
+ const EMPTY=()=>({me:null,users:[],tx:[],accts:[],events:[],audit:[],aal:'aal1',next:'aal1',totp:null});
+ let sb=null,C=EMPTY(),busy=0;
+ const U=r=>({id:r.id,role:r.role,name:r.name,email:r.email,acct:r.acct,funded:+r.funded,kyc:r.kyc||[0,0,0],frozen:!!r.frozen,rev:r.rev||0,joined:fmt(r.created_at)});
  const T=r=>({id:r.id,uid:r.uid,ref:r.ref,type:r.type,method:r.method,amt:+r.amt,status:r.status,time:fmt(r.created_at)});
+ const A=r=>({id:r.id,uid:r.uid,no:r.acct_no,kind:r.kind,name:r.name,lev:r.leverage,invested:+r.invested,pnl:+r.pnl,bal:+r.invested+ +r.pnl,pos:r.pos||[],pend:r.pend||[],hist:r.hist||[],al:r.al||[],archived:!!r.archived,created:fmt(r.created_at)});
+ const E=r=>({id:r.id,uid:r.uid,device:r.device,time:fmt(r.created_at),ended:r.ended_at?fmt(r.ended_at):null});
+ const AU=r=>({id:r.id,admin:r.admin_email||'',action:r.action,target:r.target,detail:r.detail||{},time:fmt(r.created_at)});
+ const COLS='id,uid,acct_no,kind,name,leverage,invested,pnl,pos,pend,hist,al,archived,created_at';
+ const device=()=>{const u=navigator.userAgent||'';
+  const b=/Edg\//.test(u)?'Edge':/OPR\//.test(u)?'Opera':/SamsungBrowser/.test(u)?'Samsung Browser':/Chrome\//.test(u)?'Chrome':/Firefox\//.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'Browser';
+  const o=/Android/.test(u)?'Android':/iPhone|iPad/.test(u)?'iOS':/Windows/.test(u)?'Windows':/Mac OS/.test(u)?'macOS':/Linux/.test(u)?'Linux':'Device';
+  return (/Mobi|Android|iPhone/.test(u)?'Mobile':'Desktop')+' · '+b+' on '+o};
+ const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
 
  async function load(){
   const {data:{session}}=await sb.auth.getSession();
-  if(!session){C={me:null,users:[],tx:[]};return}
+  if(!session){C=EMPTY();return}
   const p=await sb.from('profiles').select('*').eq('id',session.user.id).single();
   if(p.error||!p.data)return;
-  const me=U(p.data);let users=[me],tx;
-  if(me.role==='admin'){
-   const a=await sb.from('profiles').select('*').order('created_at');if(a.data)users=a.data.map(U);
-   tx=await sb.from('transactions').select('*').order('created_at',{ascending:false});
-  }else tx=await sb.from('transactions').select('*').eq('uid',me.id).order('created_at',{ascending:false});
-  C={me:me.id,users,tx:(tx.data||[]).map(T)};
+  const me=U(p.data);
+  const lv=await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  const fl=await sb.auth.mfa.listFactors();
+  const totp=((fl.data&&fl.data.totp)||[]).find(f=>f.status==='verified')||null;
+  const adm=me.role==='admin';
+  const [us,tx,ac,ev,au]=await Promise.all([
+   adm?sb.from('profiles').select('*').order('created_at'):Promise.resolve({data:[p.data]}),
+   adm?sb.from('transactions').select('*').order('created_at',{ascending:false}):sb.from('transactions').select('*').eq('uid',me.id).order('created_at',{ascending:false}),
+   adm?sb.from('accounts').select(COLS).order('created_at'):sb.from('accounts').select(COLS).eq('uid',me.id).order('created_at'),
+   sb.from('login_events').select('*').eq('uid',me.id).order('created_at',{ascending:false}).limit(30),
+   adm?sb.from('audit_log').select('*').order('created_at',{ascending:false}).limit(200):Promise.resolve({data:[]})]);
+  C={me:me.id,users:(us.data||[p.data]).map(U),tx:(tx.data||[]).map(T),accts:(ac.data||[]).map(A),events:(ev.data||[]).map(E),audit:(au.data||[]).map(AU),
+     aal:(lv.data&&lv.data.currentLevel)||'aal1',next:(lv.data&&lv.data.nextLevel)||'aal1',totp};
  }
  const ok=()=>sb?null:{err:'Supabase is not set up yet. Add your project URL and key in devix-config.js.'};
  const rpc=async(fn,args)=>{const r=await sb.rpc(fn,args);if(r.error)throw r.error;return r.data};
+ /* run an rpc that returns {ok}|{err}; reload the cache; keep saves paused meanwhile */
+ async function act(fn,args,onOk){
+  if(ok())return ok();busy++;
+  try{const r=await rpc(fn,args);if(r&&r.err)return r;await load();if(onOk)onOk();return{ok:true}}
+  catch(e){return{err:e.message||'Request failed.'}}finally{busy--}
+ }
+ async function finishLogin(){
+  await load();const me=D.me();if(!me)return{err:'Profile not found. Run supabase-setup.sql first.'};
+  try{const id=await rpc('log_login',{p_device:device()});lsSet('dvx_ev',id)}catch(e){}
+  await load();return{user:D.me()};
+ }
 
  const D={
   error:null,
-  users:()=>C.users,
-  get:id=>C.users.find(u=>u.id===id)||null,
-  me:()=>C.me?D.get(C.me):null,
-  txAll:()=>C.tx,
-  txOf:uid=>C.tx.filter(t=>t.uid===uid),
+  users:()=>C.users,get:id=>C.users.find(u=>u.id===id)||null,me:()=>C.me?D.get(C.me):null,
+  txAll:()=>C.tx,txOf:uid=>C.tx.filter(t=>t.uid===uid),
+  accounts:()=>C.accts,accountsOf:uid=>C.accts.filter(a=>a.uid===uid),account:id=>C.accts.find(a=>a.id===id)||null,
+  events:()=>C.events,currentEvent:()=>lsGet('dvx_ev'),audit:()=>C.audit,
+  aal:()=>C.aal,needsMfa:()=>C.next==='aal2'&&C.aal!=='aal2',totp:()=>C.totp,
   money:n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),
+  refresh:()=>sb&&C.me?load().catch(()=>{}):Promise.resolve(),
 
+  /* ---- auth ---- */
   async register(name,email,pass){
    if(ok())return ok();
    email=(email||'').trim().toLowerCase();name=(name||'').trim();
    if(name.length<2)return{err:'Enter your full name.'};
    if(!/^\S+@\S+\.\S+$/.test(email))return{err:'Enter a valid email address.'};
-   if((pass||'').length<6)return{err:'Password must be at least 6 characters.'};
+   if((pass||'').length<8)return{err:'Password must be at least 8 characters.'};
    const r=await sb.auth.signUp({email,password:pass,options:{data:{name}}});
    if(r.error)return{err:r.error.message};
    if(!r.data.session)return{err:'Account created. Check your email to confirm it, then log in.'};
-   await load();return D.me()?{user:D.me()}:{err:'Account created but the profile was not found. Run supabase-setup.sql first.'};
+   return finishLogin();
   },
   async login(email,pass){
    if(ok())return ok();
    const r=await sb.auth.signInWithPassword({email:(email||'').trim().toLowerCase(),password:pass});
    if(r.error)return{err:r.error.message==='Invalid login credentials'?'Wrong email or password.':r.error.message};
-   await load();return D.me()?{user:D.me()}:{err:'Profile not found. Run supabase-setup.sql first.'};
+   const lv=await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+   if(lv.data&&lv.data.nextLevel==='aal2'&&lv.data.currentLevel!=='aal2'){
+    const f=await sb.auth.mfa.listFactors();const t=((f.data&&f.data.totp)||[]).find(x=>x.status==='verified');
+    if(t)return{mfa:true,factorId:t.id};
+   }
+   return finishLogin();
   },
-  async logout(){try{if(sb)await sb.auth.signOut()}catch(e){}C={me:null,users:[],tx:[]}},
+  async verifyLogin(factorId,code){
+   const c=await sb.auth.mfa.challenge({factorId});if(c.error)return{err:c.error.message};
+   const v=await sb.auth.mfa.verify({factorId,challengeId:c.data.id,code:String(code||'').trim()});
+   if(v.error)return{err:'That code is not right. Try the newest code from your app.'};
+   return finishLogin();
+  },
+  async logout(){
+   try{if(sb){const ev=lsGet('dvx_ev');if(ev)await rpc('end_session',{p_id:ev});await sb.auth.signOut()}}catch(e){}
+   lsDel('dvx_ev');C=EMPTY();
+  },
+  async logoutAll(){
+   try{await rpc('end_all_sessions',{});await sb.auth.signOut({scope:'global'})}catch(e){}
+   lsDel('dvx_ev');C=EMPTY();
+  },
+  async changePassword(oldP,newP){
+   const me=D.me();if(!me)return{err:'Not logged in.'};
+   if((newP||'').length<8)return{err:'New password must be at least 8 characters.'};
+   if(newP===oldP)return{err:'Choose a different password.'};
+   const t=await sb.auth.signInWithPassword({email:me.email,password:oldP});
+   if(t.error)return{err:'Your old password is not correct.'};
+   const u=await sb.auth.updateUser({password:newP});
+   return u.error?{err:u.error.message}:{ok:true};
+  },
 
-  /* the terminal saves trading data here. Balance is stored as realized P/L on top of admin-controlled funds. */
-  patch(uid,f){
-   const u=D.get(uid);if(!u||uid!==C.me)return u;
-   const loc={...f};if(busy>0)delete loc.bal;
-   Object.assign(u,loc);
-   const up={};['pos','pend','hist','al'].forEach(k=>{if(loc[k]!==undefined)up[k]=loc[k]});
-   if(loc.bal!==undefined){u.pnl=loc.bal-u.funded;up.pnl=u.pnl}
-   if(Object.keys(up).length)sb.from('profiles').update(up).eq('id',uid).then(()=>{});
-   return u;
+  /* ---- two-factor (authenticator app) ---- */
+  async enroll2fa(){
+   const f=await sb.auth.mfa.listFactors();
+   for(const x of ((f.data&&f.data.all)||[]))if(x.status!=='verified')await sb.auth.mfa.unenroll({factorId:x.id});
+   const r=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:'Devix '+Date.now()});
+   if(r.error)return{err:r.error.message};
+   return{factorId:r.data.id,qr:r.data.totp.qr_code,secret:r.data.totp.secret};
   },
-  /* user actions. onOk runs after the cache is reloaded, while saves are paused, so the balance stays consistent */
-  async requestTx(type,method,amt,onOk){
-   busy++;
-   try{const r=await rpc('user_request_tx',{p_type:type,p_method:method,p_amt:amt});
-    if(r&&r.err)return r;await load();if(onOk)onOk();return{ok:true};
-   }catch(e){return{err:e.message||'Request failed.'}}finally{busy--}
+  async confirm2fa(factorId,code){
+   const c=await sb.auth.mfa.challenge({factorId});if(c.error)return{err:c.error.message};
+   const v=await sb.auth.mfa.verify({factorId,challengeId:c.data.id,code:String(code||'').trim()});
+   if(v.error)return{err:'That code is not right. Try the newest code from your app.'};
+   await load();return{ok:true};
   },
-  async submitKyc(i){try{await rpc('user_submit_kyc',{p_idx:i})}catch(e){}},
+  async disable2fa(factorId){const r=await sb.auth.mfa.unenroll({factorId});if(r.error)return{err:r.error.message};await load();return{ok:true}},
 
-  /* admin actions */
-  async _a(fn,args){busy++;try{await rpc(fn,args);await load();return{ok:true}}catch(e){return{err:e.message||'Action failed.'}}finally{busy--}},
-  adminTx:(id,approve)=>D._a('admin_tx',{p_id:id,p_approve:approve}),
-  adminKyc:(uid,i,v)=>D._a('admin_kyc',{p_uid:uid,p_idx:i,p_val:v}),
-  adminAdjust:(uid,amt)=>D._a('admin_adjust',{p_uid:uid,p_amt:amt}),
-  adminFreeze:(uid,flag)=>D._a('admin_freeze',{p_uid:uid,p_flag:flag})
+  /* ---- trading accounts ---- */
+  openAccount:(kind,name,lev,tpw,topup,onOk)=>act('open_account',{p_kind:kind,p_name:name,p_lev:lev,p_tpw:tpw,p_topup:topup||0},onOk),
+  archive:(id,flag)=>act('set_archived',{p_id:id,p_flag:flag}),
+  transfer:(id,dir,amt,onOk)=>act('transfer_funds',{p_id:id,p_dir:dir,p_amt:amt},onOk),
+  async verifyAcctPw(id,pw){try{return !!(await rpc('verify_account_pw',{p_id:id,p_pw:pw}))}catch(e){return false}},
+  /* the terminal saves one account's trading state here (balance is stored as realized P/L) */
+  saveAcct(id,f){
+   const a=D.account(id);if(!a||busy>0)return;
+   const up={};['pos','pend','hist','al'].forEach(k=>{if(f[k]!==undefined){up[k]=f[k];a[k]=f[k]}});
+   if(f.bal!==undefined){a.pnl=f.bal-a.invested;a.bal=f.bal;up.pnl=a.pnl}
+   if(Object.keys(up).length)sb.from('accounts').update(up).eq('id',id).then(()=>{});
+  },
+
+  /* ---- money requests and KYC ---- */
+  requestTx:(type,method,amt,onOk)=>act('user_request_tx',{p_type:type,p_method:method,p_amt:amt},onOk),
+  async submitKyc(i){try{await rpc('user_submit_kyc',{p_idx:i});await load()}catch(e){}},
+
+  /* ---- admin ---- */
+  adminTx:(id,approve)=>act('admin_tx',{p_id:id,p_approve:approve}),
+  adminKyc:(uid,i,v)=>act('admin_kyc',{p_uid:uid,p_idx:i,p_val:v}),
+  adminAdjust:(uid,amt)=>act('admin_adjust',{p_uid:uid,p_amt:amt}),
+  adminFreeze:(uid,flag)=>act('admin_freeze',{p_uid:uid,p_flag:flag})
  };
 
  D.ready=(async()=>{
@@ -138,6 +212,21 @@ const th='text-left font-normal text-[#6d7685] px-3 py-2 whitespace-nowrap',td='
 const btn='px-3 py-1 rounded text-xs ';
 const B=(label,fn,tone)=>html`<button onClick=${fn} class=${btn+(tone==='g'?'bg-[#2ecc71]/15 text-[#2ecc71] hover:bg-[#2ecc71]/25':tone==='r'?'bg-[#ff4d4f]/15 text-[#ff7a7c] hover:bg-[#ff4d4f]/25':'bg-[#2a2636] hover:bg-[#332e42]')}>${label}</button>`;
 
+function Gate({done}){
+ const tot=DVX.totp();
+ const [st,setSt]=useState(null),[code,setCode]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+ const start=async()=>{setErr('');setBusy(true);const r=await DVX.enroll2fa();setBusy(false);r.err?setErr(r.err):setSt(r)};
+ const go=async()=>{setErr('');setBusy(true);const r=await DVX.confirm2fa(tot?tot.id:st.factorId,code);setBusy(false);if(r.err)return setErr(r.err);done()};
+ const IN='w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-3 text-center num tracking-widest';
+ return html`<div class="h-full grid place-items-center p-4"><div class="w-full max-w-sm rounded-2xl bg-[#121019] border border-[#2a2636] p-6">
+  <div class="flex items-center gap-2 mb-4"><div class="w-7 h-7 rounded bg-[#d4af37] text-black font-black grid place-items-center text-sm">D</div><span class="font-semibold">Admin sign-in</span></div>
+  ${tot?html`<p class="text-sm text-[#aab3c0] mb-3">Enter the 6-digit code from your authenticator app to open the admin panel.</p>`
+  :!st?html`<p class="text-sm text-[#aab3c0] mb-4">Admin access needs two-factor authentication. Set it up once with an authenticator app such as Google Authenticator or Authy.</p>${err&&html`<p class="text-sm text-[#ff7a7c] mb-3">${err}</p>`}<button disabled=${busy} onClick=${start} class="w-full py-3 rounded-lg bg-[#d4af37] text-black font-semibold disabled:opacity-40">${busy?'Starting…':'Set up 2FA'}</button>`
+  :html`<p class="text-sm text-[#aab3c0] mb-3">1. Scan this code in your authenticator app.</p><div class="bg-white rounded-xl p-3 w-44 h-44 mx-auto mb-3"><img src=${st.qr} alt="2FA QR code" class="w-full h-full"/></div><p class="text-xs text-[#8b95a5] mb-1">Or type this key:</p><div class="num text-xs break-all bg-[#09090d] rounded-lg p-2 mb-4 select-all">${st.secret}</div><p class="text-sm text-[#aab3c0] mb-1">2. Enter the 6-digit code.</p>`}
+  ${(tot||st)&&html`<input inputmode="numeric" maxLength=6 value=${code} onInput=${e=>setCode(e.target.value.replace(/\D/g,''))} onKeyDown=${e=>{if(e.key==='Enter'&&code.length===6)go()}} placeholder="123456" class=${IN}/>${err&&html`<p class="text-sm text-[#ff7a7c] mb-3">${err}</p>`}<button disabled=${busy||code.length!==6} onClick=${go} class="w-full py-3 rounded-lg bg-[#d4af37] text-black font-semibold disabled:opacity-40">${busy?'Checking…':'Continue'}</button>`}
+  <button onClick=${()=>{DVX.logout().then(()=>{location.href='index.html'})}} class="w-full mt-3 text-xs text-[#8b95a5]">Log out</button></div></div>`;
+}
+function Root(){const [,t]=useState(0);return DVX.aal()==='aal2'?html`<${App}/>`:html`<${Gate} done=${()=>t(n=>n+1)}/>`}
 function App(){
  const [tab,setTab]=useState('over'),[,tick]=useState(0),[sel,setSel]=useState(null),[q,setQ]=useState(''),[toast,setToast]=useState('');
  useEffect(()=>{const id=setInterval(()=>tick(t=>t+1),2000);const on=()=>tick(t=>t+1);window.addEventListener('storage',on);return()=>{clearInterval(id);window.removeEventListener('storage',on)}},[]);
@@ -146,7 +235,8 @@ function App(){
  const users=DVX.users().filter(u=>u.role==='user'),tx=DVX.txAll(),uOf=id=>users.find(u=>u.id===id)||{name:'(deleted)',email:''};
  const pend=tx.filter(t=>t.status==='Processing');
  const kycQ=[];users.forEach(u=>(u.kyc||[]).forEach((v,i)=>{if(v===1)kycQ.push({u,i})}));
- const openPos=users.flatMap(u=>(u.pos||[]).map(p=>({...p,u}))),closed=users.flatMap(u=>(u.hist||[]).map(p=>({...p,u}))).sort((a,b)=>(b.ct||0)-(a.ct||0)).slice(0,60);
+ const accts=DVX.accounts(),audit=DVX.audit();
+ const openPos=accts.flatMap(a=>(a.pos||[]).map(p=>({...p,a,u:uOf(a.uid)}))),closed=accts.flatMap(a=>(a.hist||[]).map(p=>({...p,a,u:uOf(a.uid)}))).sort((x,y)=>(y.ct||0)-(x.ct||0)).slice(0,60);
 
  const done=(r,ok)=>{if(r&&r.err)flash(r.err);else flash(ok);refresh()};
  const approve=async t=>done(await DVX.adminTx(t.id,true),t.type+' approved');
@@ -159,8 +249,8 @@ function App(){
  const Empty=t=>html`<div class="p-8 text-center text-sm text-[#6d7685]">${t}</div>`;
  const Tbl=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
- const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length]];
- const total=users.reduce((a,u)=>a+(u.bal||0),0);
+ const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['audit','Audit log']];
+ const total=users.reduce((a,u)=>a+(u.funded||0),0)+accts.filter(a=>a.kind==='real'&&!a.archived).reduce((x,a)=>x+a.bal,0);
  const fl=users.filter(u=>!q||(u.name+u.email+u.acct).toLowerCase().includes(q.toLowerCase()));
  const su=sel&&users.find(u=>u.id===sel);
 
@@ -176,42 +266,47 @@ function App(){
    <main class="flex-1 min-w-0 overflow-auto p-4 md:p-6">
     ${tab==='over'&&html`<div><h1 class="text-xl font-semibold mb-4">Overview</h1>
      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">${Card('Registered users',users.length)}${Card('Total client balance',money(total))}${Card('Pending funding requests',pend.length,'Deposits and withdrawals',pend.length?'text-[#ffb020]':'')}${Card('KYC waiting for review',kycQ.length,null,kycQ.length?'text-[#ffb020]':'')}</div>
-     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">${Card('Open positions',openPos.length)}${Card('Closed trades',users.reduce((a,u)=>a+(u.hist||[]).length,0))}${Card('Deposits approved',money(tx.filter(t=>t.type==='Deposit'&&t.status==='Completed').reduce((a,t)=>a+t.amt,0)))}${Card('Withdrawals approved',money(Math.abs(tx.filter(t=>t.type==='Withdrawal'&&t.status==='Completed').reduce((a,t)=>a+t.amt,0))))}</div>
+     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">${Card('Open positions',openPos.length)}${Card('Closed trades',accts.reduce((a,x)=>a+(x.hist||[]).length,0))}${Card('Deposits approved',money(tx.filter(t=>t.type==='Deposit'&&t.status==='Completed').reduce((a,t)=>a+t.amt,0)))}${Card('Withdrawals approved',money(Math.abs(tx.filter(t=>t.type==='Withdrawal'&&t.status==='Completed').reduce((a,t)=>a+t.amt,0))))}</div>
      <div class="text-sm font-medium mb-2">Latest transactions</div>
      ${tx.length?Tbl(['Time','User','Type','Method','Amount','Status'],tx.slice(0,8).map(t=>html`<tr key=${t.id} class="border-t border-[#1a1824]"><td class=${td}>${t.time}</td><td class=${td}>${uOf(t.uid).name}</td><td class=${td}>${t.type}</td><td class=${td}>${t.method}</td><td class=${td+' '+cls(t.amt)}>${money(t.amt)}</td><td class=${td}>${chip(t.status)}</td></tr>`)):Empty('No transactions yet. They appear here when users deposit or withdraw.')}
     </div>`}
 
     ${tab==='users'&&!su&&html`<div><div class="flex flex-wrap items-center justify-between gap-3 mb-4"><h1 class="text-xl font-semibold">Users</h1><input value=${q} onInput=${e=>setQ(e.target.value)} placeholder="Search name, email or account" class="w-64 bg-[#121019] border border-[#2a2636] rounded-lg px-3 py-2 text-sm"/></div>
-     ${fl.length?Tbl(['Name','Email','Account','Balance','KYC','Trading','Joined',''],fl.map(u=>html`<tr key=${u.id} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${u.name}</td><td class=${td}>${u.email}</td><td class=${td}>#${u.acct}</td><td class=${td}>${money(u.bal||0)}</td><td class=${td}>${chip(kycLabel(u.kyc||[0,0,0]))}</td><td class=${td}>${chip(u.frozen?'Frozen':'Active')}</td><td class=${td}>${u.joined}</td><td class=${td}>${B('Manage',()=>setSel(u.id))}</td></tr>`)):Empty(users.length?'No user matches your search.':'No users yet. Sign-ups from the home page appear here.')}</div>`}
+     ${fl.length?Tbl(['Name','Email','Account','Wallet','Trading accounts','KYC','Trading','Joined',''],fl.map(u=>html`<tr key=${u.id} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${u.name}</td><td class=${td}>${u.email}</td><td class=${td}>#${u.acct}</td><td class=${td}>${money(u.funded||0)}</td><td class=${td}>${accts.filter(a=>a.uid===u.id&&!a.archived).length}</td><td class=${td}>${chip(kycLabel(u.kyc||[0,0,0]))}</td><td class=${td}>${chip(u.frozen?'Frozen':'Active')}</td><td class=${td}>${u.joined}</td><td class=${td}>${B('Manage',()=>setSel(u.id))}</td></tr>`)):Empty(users.length?'No user matches your search.':'No users yet. Sign-ups from the home page appear here.')}</div>`}
 
     ${tab==='users'&&su&&html`<div><button onClick=${()=>setSel(null)} class="text-sm text-[#8b95a5] hover:text-white mb-3">← All users</button>
      <div class="flex flex-wrap items-start justify-between gap-3 mb-4"><div><h1 class="text-xl font-semibold">${su.name}</h1><div class="text-sm text-[#8b95a5]">${su.email} · Account #${su.acct} · Joined ${su.joined}</div></div>
       <div class="flex gap-2">${B('Adjust balance',()=>adjust(su))}${B(su.frozen?'Unlock trading':'Lock trading',()=>freeze(su),su.frozen?'g':'r')}</div></div>
-     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">${Card('Balance',money(su.bal||0))}${Card('Open positions',(su.pos||[]).length)}${Card('Closed trades',(su.hist||[]).length)}${Card('KYC',kycLabel(su.kyc||[0,0,0]))}</div>
+     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">${Card('Wallet balance',money(su.funded||0))}${Card('Open positions',accts.filter(a=>a.uid===su.id).reduce((x,a)=>x+(a.pos||[]).length,0))}${Card('Closed trades',accts.filter(a=>a.uid===su.id).reduce((x,a)=>x+(a.hist||[]).length,0))}${Card('KYC',kycLabel(su.kyc||[0,0,0]))}</div>
+     <div class="text-sm font-medium mb-2">Trading accounts</div>
+     ${accts.filter(a=>a.uid===su.id).length?Tbl(['Name','No.','Type','Leverage','Moved in','Trading P/L','Balance','Status'],accts.filter(a=>a.uid===su.id).map(a=>html`<tr key=${a.id} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${a.name}</td><td class=${td}>#${a.no}</td><td class=${td}>${a.kind==='real'?'Real':'Demo'}</td><td class=${td}>1:${a.lev}</td><td class=${td}>${money(a.invested)}</td><td class=${td+' '+cls(a.pnl)}>${money(a.pnl)}</td><td class=${td}>${money(a.bal)}</td><td class=${td}>${chip(a.archived?'Archived':'Active')}</td></tr>`)):html`<div class="mb-6">${Empty('No trading accounts yet.')}</div>`}
+     <div class="mb-6"></div>
      <div class="text-sm font-medium mb-2">KYC documents</div>
      <div class="rounded-xl bg-[#121019] border border-[#2a2636] mb-6">${STEPS.map((n,i)=>{const v=(su.kyc||[0,0,0])[i];return html`<div key=${i} class="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1a1824] last:border-0"><span class="text-sm">${n}</span><span class="flex items-center gap-2">${chip(v===2?'Verified':v===1?'Under review':'Not submitted')}${v===1&&B('Approve',()=>setK(su,i,2),'g')}${v===1&&B('Reject',()=>setK(su,i,0),'r')}</span></div>`})}</div>
      <div class="text-sm font-medium mb-2">Transactions</div>
      ${DVX.txOf(su.id).length?Tbl(['Time','Ref','Type','Method','Amount','Status'],DVX.txOf(su.id).map(t=>html`<tr key=${t.id} class="border-t border-[#1a1824]"><td class=${td}>${t.time}</td><td class=${td}>${t.ref}</td><td class=${td}>${t.type}</td><td class=${td}>${t.method}</td><td class=${td+' '+cls(t.amt)}>${money(t.amt)}</td><td class=${td}>${chip(t.status)}</td></tr>`)):Empty('No transactions for this user.')}
     </div>`}
 
-    ${tab==='fund'&&html`<div><h1 class="text-xl font-semibold mb-1">Deposits and withdrawals</h1><p class="text-sm text-[#8b95a5] mb-4">Approving a deposit adds the amount to the user's balance. Rejecting a withdrawal returns the held amount.</p>
+    ${tab==='fund'&&html`<div><h1 class="text-xl font-semibold mb-1">Deposits and withdrawals</h1><p class="text-sm text-[#8b95a5] mb-4">Approving a deposit adds the amount to the user's wallet. Rejecting a withdrawal returns the held amount.</p>
      ${tx.filter(t=>t.type!=='Adjustment').length?Tbl(['Time','User','Type','Method','Amount','Status',''],tx.filter(t=>t.type!=='Adjustment').map(t=>html`<tr key=${t.id} class="border-t border-[#1a1824]"><td class=${td}>${t.time}</td><td class=${td}>${uOf(t.uid).name}</td><td class=${td}>${t.type}</td><td class=${td}>${t.method}</td><td class=${td+' '+cls(t.amt)}>${money(t.amt)}</td><td class=${td}>${chip(t.status)}</td><td class=${td+' space-x-2'}>${t.status==='Processing'&&B('Approve',()=>approve(t),'g')}${t.status==='Processing'&&B('Reject',()=>reject(t),'r')}</td></tr>`)):Empty('No requests yet.')}</div>`}
 
     ${tab==='kyc'&&html`<div><h1 class="text-xl font-semibold mb-4">KYC review</h1>
      ${kycQ.length?Tbl(['User','Email','Step','Status',''],kycQ.map(({u,i})=>html`<tr key=${u.id+i} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${u.name}</td><td class=${td}>${u.email}</td><td class=${td}>${STEPS[i]}</td><td class=${td}>${chip('Under review')}</td><td class=${td+' space-x-2'}>${B('Approve',()=>setK(u,i,2),'g')}${B('Reject',()=>setK(u,i,0),'r')}</td></tr>`)):Empty('Nothing waiting for review.')}
      <p class="text-xs text-[#6d7685] mt-3">This demo stores only the status of each step. The uploaded files and ID numbers stay in the user's browser and are not shown here.</p></div>`}
 
-    ${tab==='trades'&&html`<div><h1 class="text-xl font-semibold mb-1">Trades</h1><p class="text-sm text-[#8b95a5] mb-4">Updated every few seconds from each user's open terminal.</p>
+    ${tab==='audit'&&html`<div><h1 class="text-xl font-semibold mb-1">Audit log</h1><p class="text-sm text-[#8b95a5] mb-4">Every admin action on money, KYC and user locks is recorded here and cannot be edited from this page.</p>
+     ${audit.length?Tbl(['Time','Admin','Action','Target','Details'],audit.map(a=>html`<tr key=${a.id} class="border-t border-[#1a1824]"><td class=${td}>${a.time}</td><td class=${td}>${a.admin}</td><td class=${td+' font-medium'}>${a.action.replace(/_/g,' ')}</td><td class=${td}>${a.target}</td><td class=${td+' text-[#8b95a5]'}>${Object.entries(a.detail||{}).map(([k,v])=>k+': '+(k==='user'?(uOf(v).name||v):v)).join(', ')}</td></tr>`)):Empty('No admin actions recorded yet.')}</div>`}
+    ${tab==='trades'&&html`<div><h1 class="text-xl font-semibold mb-1">Trades</h1><p class="text-sm text-[#8b95a5] mb-4">Saved every few seconds from each user's open terminal. These are the client's own reported trades, so treat large profits with care before approving a withdrawal.</p>
      <div class="text-sm font-medium mb-2">Open positions</div>
-     ${openPos.length?Tbl(['User','Symbol','Side','Lots','Entry','TP / SL','Opened'],openPos.map(p=>html`<tr key=${p.id} class="border-t border-[#1a1824]"><td class=${td}>${p.u.name}</td><td class=${td+' font-medium'}>${p.sym}</td><td class=${td+' '+(p.side==='buy'?'text-[#5aa2ff]':'text-[#ff7a7c]')}>${p.side==='buy'?'Buy':'Sell'}</td><td class=${td}>${p.lots.toFixed(2)}</td><td class=${td}>${p.entry}</td><td class=${td}>${p.tp||'—'} / ${p.sl||'—'}</td><td class=${td}>${p.time}</td></tr>`)):Empty('No open positions.')}
+     ${openPos.length?Tbl(['User','Account','Symbol','Side','Lots','Entry','TP / SL','Opened'],openPos.map(p=>html`<tr key=${p.a.id+p.id} class="border-t border-[#1a1824]"><td class=${td}>${p.u.name}</td><td class=${td}>${p.a.name} (${p.a.kind})</td><td class=${td+' font-medium'}>${p.sym}</td><td class=${td+' '+(p.side==='buy'?'text-[#5aa2ff]':'text-[#ff7a7c]')}>${p.side==='buy'?'Buy':'Sell'}</td><td class=${td}>${p.lots.toFixed(2)}</td><td class=${td}>${p.entry}</td><td class=${td}>${p.tp||'—'} / ${p.sl||'—'}</td><td class=${td}>${p.time}</td></tr>`)):Empty('No open positions.')}
      <div class="text-sm font-medium mt-6 mb-2">Recently closed</div>
-     ${closed.length?Tbl(['User','Symbol','Side','Lots','Entry','Exit','Closed by','P/L'],closed.map(p=>html`<tr key=${p.u.id+p.id} class="border-t border-[#1a1824]"><td class=${td}>${p.u.name}</td><td class=${td+' font-medium'}>${p.sym}</td><td class=${td}>${p.side==='buy'?'Buy':'Sell'}</td><td class=${td}>${p.lots.toFixed(2)}</td><td class=${td}>${p.entry}</td><td class=${td}>${p.exit}</td><td class=${td}>${p.why}</td><td class=${td+' font-semibold '+cls(p.pnl)}>${money(p.pnl)}</td></tr>`)):Empty('No closed trades yet.')}</div>`}
+     ${closed.length?Tbl(['User','Account','Symbol','Side','Lots','Entry','Exit','Closed by','P/L'],closed.map(p=>html`<tr key=${p.a.id+p.id} class="border-t border-[#1a1824]"><td class=${td}>${p.u.name}</td><td class=${td}>${p.a.name} (${p.a.kind})</td><td class=${td+' font-medium'}>${p.sym}</td><td class=${td}>${p.side==='buy'?'Buy':'Sell'}</td><td class=${td}>${p.lots.toFixed(2)}</td><td class=${td}>${p.entry}</td><td class=${td}>${p.exit}</td><td class=${td}>${p.why}</td><td class=${td+' font-semibold '+cls(p.pnl)}>${money(p.pnl)}</td></tr>`)):Empty('No closed trades yet.')}</div>`}
    </main>
   </div>
   ${toast&&html`<div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg text-sm shadow-xl border bg-[#122018] border-[#2ecc71] text-[#7ee2a5]">${toast}</div>`}
  </div>`;
 }
-if(ME&&ME.role==='admin')ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+if(ME&&ME.role==='admin')ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Root));
 
 });
 </script>
