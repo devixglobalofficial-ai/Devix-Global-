@@ -190,7 +190,7 @@ window.DEVIX_CONFIG={
 </script>
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-html,body,#root{height:100%;margin:0;background:#09090d;color:#e6e9ee;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html,body,#root{height:100%;margin:0;max-width:100vw;overflow-x:hidden;background:#09090d;color:#e6e9ee;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .num{font-variant-numeric:tabular-nums}
 ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#332e42;border-radius:3px}
 input:focus,button:focus-visible,select:focus{outline:1px solid #d4af37}
@@ -209,11 +209,10 @@ const U=U0||{id:'x',name:'',acct:'000000',bal:0,kyc:[0,0,0],pos:[],pend:[],hist:
 const SYMS=[
  {s:'XAUUSD',n:'Gold',p:2650.42,d:2,spr:.35,c:100,lev:500,vol:.0004,tv:'OANDA:XAUUSD'},
  {s:'BTCUSD',n:'Bitcoin',p:97250.5,d:2,spr:18,c:1,lev:500,vol:.0007,tv:'BITSTAMP:BTCUSD'},
- {s:'EURUSD',n:'Euro / US Dollar',p:1.0842,d:5,spr:.00012,c:100000,lev:500,vol:.00004,tv:'OANDA:EURUSD'},
- {s:'US30',n:'Dow Jones 30',p:44120.5,d:1,spr:2,c:1,lev:500,vol:.0002,tv:'OANDA:US30USD'}
+ {s:'EURUSD',n:'Euro / US Dollar',p:1.0842,d:5,spr:.00012,c:100000,lev:500,vol:.00004,tv:'OANDA:EURUSD'}
 ];
 const M=Object.fromEntries(SYMS.map(x=>[x.s,x]));
-const PIP={XAUUSD:.1,BTCUSD:1,EURUSD:.0001,US30:1};const pipVal=k=>PIP[k]*M[k].c;
+const PIP={XAUUSD:.1,BTCUSD:1,EURUSD:.0001};const pipVal=k=>PIP[k]*M[k].c;
 const mk=()=>Object.fromEntries(SYMS.map(x=>[x.s,{mid:x.p,open:x.p,h:[x.p]}]));
 const bidAsk=(q,k)=>({bid:q[k].mid-M[k].spr/2,ask:q[k].mid+M[k].spr/2});
 const money=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -228,7 +227,7 @@ const TFS=[['1m',60],['5m',300],['15m',900],['1H',3600],['4H',14400],['1D',86400
 const CD={};
 /* ---- live market feed: Binance public data, no API key ----
    BTCUSD <- BTCUSDT, XAUUSD <- PAXGUSDT (gold-backed token, tracks spot gold), EURUSD <- EURUSDT.
-   US30 has no free key-less source, so it stays simulated (watchlist shows SIM). */
+   */
 const FEED={BTCUSD:'BTCUSDT',XAUUSD:'PAXGUSDT',EURUSD:'EURUSDT'};
 const LIVE={},LIVE_T={},HOPEN={},CDV={},HLOAD={};
 const isLive=k=>LIVE[k]!=null&&Date.now()-LIVE_T[k]<15000;
@@ -472,7 +471,7 @@ function Home({S,acc,kyc,setKyc,tab:t,setTab,onTrade,onDeposit,onWithdraw,embed}
   </div></div></div>`;
 }
 
-const MULTI=['XAUUSD','BTCUSD','EURUSD','US30'];
+const MULTI=['XAUUSD','BTCUSD','EURUSD'];
 /* ================= Portal: Home, Payments, Trade, Profile (mobile first) ================= */
 const ICON={
  lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
@@ -611,7 +610,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
   <div class="flex items-center gap-2 flex-wrap"><span class=${'px-2 py-0.5 rounded text-[11px] font-semibold '+(a.kind==='real'?'bg-[#2ecc71]/15 text-[#2ecc71]':'bg-[#8b5cf6]/20 text-[#b79cff]')}>${a.kind==='real'?'REAL':'DEMO'}</span><span class="font-semibold">${a.name}</span><span class="text-xs text-[#6d7685]">#${a.no} · 1:${a.lev}</span>${a.id===curId&&html`<span class="ml-auto text-[11px] text-[#a78bfa]">Selected</span>`}</div>
   <div class="text-2xl font-semibold num my-2">${money(a.id===curId?S.bal:a.bal)}</div>
   <div class="flex gap-2">${a.archived?html`<button onClick=${()=>arch(a,false)} class="flex-1 py-2.5 rounded-xl bg-[#2a2636] text-sm">Restore</button>`
-   :html`<button onClick=${()=>openTrade(a)} class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-sm font-semibold">Trade</button><button onClick=${()=>arch(a,true)} class="px-4 py-2.5 rounded-xl bg-[#2a2636] text-sm">Archive</button>`}</div></div>`;
+   :html`<button onClick=${()=>openTrade(a)} class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-sm font-semibold">Trade</button>${a.kind==='real'&&html`<button onClick=${()=>setSheet('transfer')} class="px-4 py-2.5 rounded-xl bg-[#241a45] text-[#b79cff] text-sm font-medium">Fund</button>`}<button onClick=${()=>arch(a,true)} class="px-4 py-2.5 rounded-xl bg-[#2a2636] text-sm">Archive</button>`}</div></div>`;
 
  let body;
  if(sub){
@@ -667,16 +666,16 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
 }
 
 function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill}){
- const [view,setView]=useState('single'),[tf,setTf]=useState(60),[ind,setInd]=useState({ema:true,bb:false,rsi:false}),[tool,setTool]=useState(null),[dr,setDr]=useState({}),[ao,setAo]=useState(false),[ap,setAp]=useState(''),[rq,setRq]=useState(null),[tz,setTz]=useState('local'),[mk,setMk]=useState(true);
+ const [view,setView]=useState('single'),[tf,setTf]=useState(60),[mtf,setMtf]=useState({}),[ind,setInd]=useState({ema:true,bb:false,rsi:false}),[tool,setTool]=useState(null),[dr,setDr]=useState({}),[ao,setAo]=useState(false),[ap,setAp]=useState(''),[rq,setRq]=useState(null),[tz,setTz]=useState('local'),[mk,setMk]=useState(true);
  const tb=on=>'px-2 py-1 rounded text-xs whitespace-nowrap '+(on?'bg-[#8b5cf6] text-white font-medium':'text-[#aab3c0] hover:bg-[#1a1824]');
  const Sep=()=>html`<span class="w-px h-4 bg-[#2a2636] mx-1 shrink-0"></span>`;
- const ch=s=>html`<${Chart} sym=${s} q=${q} pos=${pos.filter(p=>p.sym===s)} pend=${pend.filter(p=>p.sym===s)} al=${al} tf=${tf} ind=${ind} tool=${tool} setTool=${setTool} dr=${dr} setDr=${setDr} rq=${rq} tz=${tz} marks=${hist} showMk=${mk} onPend=${onPend} onAl=${onAlert} kill=${kill}/>`;
+ const ch=(s,t)=>html`<${Chart} sym=${s} q=${q} pos=${pos.filter(p=>p.sym===s)} pend=${pend.filter(p=>p.sym===s)} al=${al} tf=${t||tf} ind=${ind} tool=${tool} setTool=${setTool} dr=${dr} setDr=${setDr} rq=${rq} tz=${tz} marks=${hist} showMk=${mk} onPend=${onPend} onAl=${onAlert} kill=${kill}/>`;
  const bar=html`<div class="shrink-0 flex items-center gap-1 px-2 py-1 border-t border-[#1a1824] bg-[#0e0d14] overflow-x-auto whitespace-nowrap">${[['1D',900,96],['5D',3600,120],['1M',14400,130],['3M',86400,65]].map(([l,s,n])=>html`<button key=${l} onClick=${()=>{setTf(s);setRq({n,t:Date.now()})}} class=${tb(false)}>${l}</button>`)}<button onClick=${()=>{setTf(60);setRq({n:70,t:Date.now()})}} class=${tb(false)}>Reset view</button><select value=${tz} onChange=${e=>setTz(e.target.value)} class="ml-auto bg-[#09090d] border border-[#2a2636] rounded px-2 py-1 text-xs">${[['local','Local time'],['UTC','UTC'],['America/New_York','New York'],['Europe/London','London'],['Asia/Kolkata','India (IST)']].map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}</select></div>`;
  const T=(k,l)=>html`<button key=${k} onClick=${()=>setTool(tool===k?null:k)} class=${tb(tool===k)}>${l}</button>`;
  return html`<div class="w-full h-full flex flex-col bg-[#09090d]">
   <div class="shrink-0 flex items-center gap-0.5 px-2 py-1.5 border-b border-[#1a1824] bg-[#0e0d14] overflow-x-auto">
    ${[['single','Single view'],['multi','4-chart view']].map(([k,l])=>html`<button key=${k} onClick=${()=>setView(k)} class=${tb(view===k)}>${l}</button>`)}<${Sep}/>
-   ${TFS.map(([l,s])=>html`<button key=${l} onClick=${()=>setTf(s)} class=${tb(tf===s)}>${l}</button>`)}<${Sep}/>
+   ${TFS.map(([l,s])=>html`<button key=${l} onClick=${()=>{setTf(s);setMtf({})}} class=${tb(tf===s&&view!=='multi'||view==='multi'&&MULTI.every(m=>(mtf[m]||tf)===s))}>${l}</button>`)}<${Sep}/>
    ${[['ema','EMA 20'],['bb','Bollinger Bands'],['rsi','RSI']].map(([k,l])=>html`<button key=${k} onClick=${()=>setInd(v=>({...v,[k]:!v[k]}))} class=${tb(ind[k])}>${l}</button>`)}<${Sep}/>
    ${T('t','Trendline')}${T('h','Horizontal line')}${T('f','Fibonacci')}
    <button onClick=${()=>{setTool(null);setDr(view==='single'?s=>({...s,[sym]:[]}):{})}} class=${tb(false)}>Clear</button><${Sep}/>
@@ -684,7 +683,7 @@ function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill}){
    ${ao&&html`<input type="number" value=${ap} onChange=${e=>setAp(e.target.value)} placeholder=${'Price for '+sym} class="w-28 bg-[#09090d] border border-[#2a2636] rounded px-2 py-1 text-xs num"/><button onClick=${()=>{const v=parseFloat(ap);if(v>0){onAlert(sym,v);setAp('');setAo(false)}}} class="px-2 py-1 rounded text-xs bg-[#d4af37] text-black font-medium">Set</button>`}
    ${tool&&html`<span class="ml-2 text-xs text-[#b79cff] whitespace-nowrap">${tool==='h'?'Click once to place the line':'Click two points on the chart'}</span>`}
   </div>
-  <div class="flex-1 min-h-0">${view==='single'?ch(sym):html`<div class="grid grid-cols-2 grid-rows-2 h-full gap-px bg-[#1a1824]">${MULTI.map(s=>html`<div key=${s} onClick=${()=>setSym(s)} class=${'min-h-0 min-w-0 bg-[#09090d] '+(s===sym?'ring-1 ring-inset ring-[#8b5cf6]':'')}>${ch(s)}</div>`)}</div>`}</div>${bar}</div>`;
+  <div class="flex-1 min-h-0">${view==='single'?ch(sym):html`<div class="grid grid-cols-2 grid-rows-2 h-full gap-px bg-[#1a1824]">${MULTI.map(s=>html`<div key=${s} onClick=${()=>setSym(s)} class=${'relative min-h-0 min-w-0 bg-[#09090d] '+(s==='EURUSD'?'col-span-2 ':'')+(s===sym?'ring-1 ring-inset ring-[#8b5cf6]':'')}>${ch(s,mtf[s])}<select value=${mtf[s]||tf} onClick=${e=>e.stopPropagation()} onChange=${e=>setMtf(m=>({...m,[s]:+e.target.value}))} aria-label=${'Timeframe '+s} class="absolute top-1 right-12 z-10 bg-[#0e0d14]/90 border border-[#2a2636] rounded px-1.5 py-0.5 text-[11px]">${TFS.map(([l,v])=>html`<option key=${l} value=${v}>${l}</option>`)}</select></div>`)}</div>`}</div>${bar}</div>`;
 }
 
 function App(){
@@ -767,12 +766,12 @@ function App(){
   setS(x=>({...x,pos:[{id:uid(),sym,side:sd,lots,entry:pxx,tp:null,sl:null,time:tm()},...x.pos]}));flash(`${sd==='buy'?'Buy':'Sell'} ${lots.toFixed(2)} ${sym} opened at ${pxx.toFixed(I.d)}`);setTab('pos')};
  const tabs=[['pos','Open positions',S.pos.length],['pend','Pending orders',S.pend.length],['hist','Closed history',S.hist.length],['al','Alerts',S.al.length]];
 
- return html`<div class="h-full flex flex-col">
-  <header class="h-14 shrink-0 flex items-center justify-between px-3 bg-[#0e0d14] border-b border-[#1a1824]">
-   <div class="flex items-center gap-2"><div class="w-7 h-7 rounded bg-[#d4af37] text-black font-black grid place-items-center text-sm">D</div><span class="font-semibold tracking-tight hidden sm:inline">${BRAND}</span><button onClick=${()=>setView(view==="home"?"terminal":"home")} class=${"ml-3 px-3 py-1.5 rounded-md text-xs whitespace-nowrap font-medium "+(view==="home"?"bg-[#d4af37] text-black":"bg-[#1a1824] text-[#e6e9ee] hover:bg-[#2a2636]")}>${view==="home"?"Web Terminal":"Portal"}</button></div>
-   <div class="flex items-center">
+ return html`<div class="h-full flex flex-col max-w-full overflow-x-hidden">
+  <header class="h-14 shrink-0 flex items-center justify-between gap-2 px-3 bg-[#0e0d14] border-b border-[#1a1824] max-w-full">
+   <div class="flex items-center gap-2 shrink-0"><div class="w-7 h-7 rounded bg-[#d4af37] text-black font-black grid place-items-center text-sm">D</div><span class="font-semibold tracking-tight hidden sm:inline">${BRAND}</span><button onClick=${()=>setView(view==="home"?"terminal":"home")} class=${"ml-1 sm:ml-3 px-3 py-1.5 rounded-md text-xs whitespace-nowrap font-medium "+(view==="home"?"bg-[#d4af37] text-black":"bg-[#1a1824] text-[#e6e9ee] hover:bg-[#2a2636]")}>${view==="home"?"Web Terminal":"Portal"}</button></div>
+   <div class=${"items-center min-w-0 "+(view==="home"?"hidden md:flex":"flex")}>
     ${Metric('Balance',money(S.bal))}${Metric('Equity',money(acc.eq))}${Metric('Margin',money(acc.mg))}${Metric('Free margin',money(acc.free))}${Metric('Margin level',acc.lvl==null?'—':acc.lvl.toFixed(2)+'%',acc.lvl!=null&&acc.lvl<100?'text-[#ff4d4f]':'')}
-    <div class="flex items-center gap-2 pl-3 border-l border-[#1a1824]">
+    <div class="flex items-center gap-2 pl-3 border-l border-[#1a1824] min-w-0 overflow-x-auto">
      <button onClick=${()=>setKill(!killU)} class=${"px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap "+(kill?"bg-[#ff4d4f] text-white":"border border-[#ff4d4f] text-[#ff7a7c] hover:bg-[#ff4d4f]/10")}>${kill?"Kill Switch ON":"Kill Switch"}</button><span class="px-2 py-1 rounded bg-[#2ecc71]/15 text-[#2ecc71] text-xs font-semibold">${A?(A.kind==='real'?'REAL':'DEMO')+' #'+A.no:'No account'}</span>
      <button onClick=${()=>{setPtab("pay");setView("home")}} class="px-4 py-1.5 rounded-md bg-[#d4af37] text-black text-sm font-semibold hover:bg-[#e6c75a]">Deposit</button>
      <button onClick=${()=>{save();DVX.logout().then(()=>{location.href="index.html"})}} class="px-3 py-1.5 rounded-md text-xs border border-[#2a2636] text-[#aab3c0] hover:bg-[#1a1824] whitespace-nowrap">Log out</button>
