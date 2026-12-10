@@ -88,13 +88,13 @@ window.DEVIX_CONFIG={
   refresh:()=>sb&&C.me?load().catch(()=>{}):Promise.resolve(),
 
   /* ---- auth ---- */
-  async register(name,email,pass){
+  async register(name,email,pass,extra){
    if(ok())return ok();
    email=(email||'').trim().toLowerCase();name=(name||'').trim();
    if(name.length<2)return{err:'Enter your full name.'};
    if(!/^\S+@\S+\.\S+$/.test(email))return{err:'Enter a valid email address.'};
    if((pass||'').length<8)return{err:'Password must be at least 8 characters.'};
-   const r=await sb.auth.signUp({email,password:pass,options:{data:{name}}});
+   const r=await sb.auth.signUp({email,password:pass,options:{data:Object.assign({name},extra||{})}});
    if(r.error)return{err:r.error.message};
    if(!r.data.session)return{err:'Account created. Check your email to confirm it, then log in.'};
    return finishLogin();
@@ -266,20 +266,28 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
 <footer class="border-t border-[#1a1824] bg-[#0e0d14]">
  <div class="max-w-6xl mx-auto px-4 py-10 text-xs text-[#6d7685] leading-relaxed">
   <p class="mb-3"><b class="text-[#8b95a5]">Risk notice.</b> Trading leveraged products such as CFDs, forex and crypto carries a high risk of losing money quickly. Do not trade with money you cannot afford to lose. Prices shown are indicative market data and may differ from executable prices.</p>
+  <p class="mb-2"><a href="terms.html" class="underline hover:text-white">General Business Terms</a></p>
   <p>© <span id="yr"></span> Devix Capital. All rights reserved.</p>
  </div>
 </footer>
 
-<div id="modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby="mTitle">
- <div class="w-full max-w-md rounded-2xl bg-[#121019] border border-[#2a2636] p-6">
+<div id="modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-center overflow-y-auto p-4" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+ <div class="w-full max-w-md my-auto rounded-2xl bg-[#121019] border border-[#2a2636] p-6">
   <div class="flex items-start justify-between"><h2 id="mTitle" class="text-xl font-semibold">Log in</h2><button id="mClose" aria-label="Close" class="text-[#8b95a5] hover:text-white text-xl leading-none">×</button></div>
   <form id="form" class="mt-5" novalidate>
-   <div id="nameWrap" class="hidden"><label class="text-xs text-[#8b95a5]" for="fName">Full name</label><input id="fName" autocomplete="name" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5"></div>
+   <div id="nameWrap" class="sOnly hidden grid grid-cols-2 gap-3"><div><label class="text-xs text-[#8b95a5]" for="fName">First name</label><input id="fName" autocomplete="given-name" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5"></div><div><label class="text-xs text-[#8b95a5]" for="fLast">Last name</label><input id="fLast" autocomplete="family-name" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5"></div></div>
    <label class="text-xs text-[#8b95a5]" for="fEmail">Email</label><input id="fEmail" type="email" autocomplete="email" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5">
-   <label class="text-xs text-[#8b95a5]" for="fPass">Password</label><input id="fPass" type="password" autocomplete="current-password" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5">
+   <div id="phoneWrap" class="sOnly hidden"><label class="text-xs text-[#8b95a5]" for="fPhone">Mobile number</label><div class="flex mt-1 mb-3"><span class="px-3 grid place-items-center rounded-l-lg bg-[#1a1824] border border-r-0 border-[#2a2636] text-sm text-[#aab3c0]">+91</span><input id="fPhone" inputmode="numeric" maxlength="10" autocomplete="tel-national" placeholder="10-digit number" class="w-full bg-[#09090d] border border-[#2a2636] rounded-r-lg px-3 py-2.5"></div></div>
+   <div class="flex items-center justify-between"><label class="text-xs text-[#8b95a5]" for="fPass">Password</label><button type="button" id="showPw" class="text-xs text-[#b79cff]">Show</button></div><input id="fPass" type="password" autocomplete="current-password" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5">
+   <ul id="rules" class="sOnly hidden mb-3 -mt-1 space-y-1 text-xs text-[#8b95a5]"><li data-r="len">At least 8 characters</li><li data-r="case">Upper and lower case letters</li><li data-r="num">At least one number</li><li data-r="sym">At least one special character</li></ul>
+   <div id="confWrap" class="sOnly hidden"><label class="text-xs text-[#8b95a5]" for="fConf">Confirm password</label><input id="fConf" type="password" autocomplete="new-password" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5"></div>
+   <div id="refWrap" class="sOnly hidden"><label class="text-xs text-[#8b95a5]" for="fRef">Referral code (optional)</label><input id="fRef" autocomplete="off" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5"></div>
+   <label id="tcWrap" class="sOnly hidden flex items-start gap-2 mb-3 text-xs text-[#aab3c0]"><input id="fTc" type="checkbox" class="mt-0.5"><span>I have read and accept the <a href="terms.html" target="_blank" rel="noopener" class="underline text-[#b79cff]">General Business Terms and risk warning</a>.</span></label>
+   <label id="usWrap" class="sOnly hidden flex items-start gap-2 mb-3 text-xs text-[#aab3c0]"><input id="fUs" type="checkbox" class="mt-0.5"><span>I declare and confirm that I am not a citizen or resident of the US for tax purposes.</span></label>
    <div id="mfaWrap" class="hidden"><p class="text-sm text-[#aab3c0] mb-2">Enter the 6-digit code from your authenticator app.</p><label class="text-xs text-[#8b95a5]" for="fCode">Authenticator code</label><input id="fCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" class="w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5 text-center num tracking-widest"></div>
    <p id="err" class="hidden mb-3 text-sm text-[#ff9a9b]" role="alert"></p>
    <button id="sub" class="w-full py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">Log in</button>
+   <p class="sOnly hidden mt-3 text-[11px] leading-relaxed text-[#6d7685]">Trading leveraged products such as CFDs carries a high level of risk and can result in the loss of your invested funds. By creating an account you confirm that the information you provide is accurate.</p>
   </form>
   <p class="mt-4 text-sm text-[#8b95a5] text-center"><span id="swText">New to Devix Capital?</span> <button id="sw" class="text-[#b79cff] hover:underline">Open an account</button></p>
  </div>
@@ -304,9 +312,9 @@ if(DVX.error){const b=document.createElement('div');b.className='bg-[#2a1517] bo
 let mode='login';
 function setMode(m){mode=m;const s=m==='signup';
  $('mTitle').textContent=s?'Open an account':'Log in';$('sub').textContent=s?'Create account':'Log in';
- $('nameWrap').classList.toggle('hidden',!s);$('swText').textContent=s?'Already have an account?':'New to Devix Capital?';$('sw').textContent=s?'Log in':'Open an account';
- $('fPass').autocomplete=s?'new-password':'current-password';$('fPass').placeholder=s?'At least 8 characters':'';$('err').classList.add('hidden');resetMfa()}
-function openM(m){setMode(m);$('modal').classList.remove('hidden');setTimeout(()=>(m==='signup'?$('fName'):$('fEmail')).focus(),0)}
+ document.querySelectorAll('.sOnly').forEach(x=>x.classList.toggle('hidden',!s));$('swText').textContent=s?'Already have an account?':'New to Devix Capital?';$('sw').textContent=s?'Log in':'Open an account';
+ $('fPass').autocomplete=s?'new-password':'current-password';$('fPass').placeholder='';$('err').classList.add('hidden');resetMfa()}
+function openM(m){setMode(m);$('modal').classList.remove('hidden');setTimeout(()=>(m==='signup'?$('fName'):$('fEmail')).focus(),0);chk()}
 function closeM(){$('modal').classList.add('hidden')}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)openM(b.dataset.open)});
 $('mClose').onclick=closeM;$('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeM()});
@@ -317,18 +325,29 @@ const FK='dvx_fail';
 const getF=()=>{try{return JSON.parse(localStorage.getItem(FK)||'{}')}catch(e){return{}}};
 const setF=v=>{try{localStorage.setItem(FK,JSON.stringify(v))}catch(e){}};
 let mfaFactor=null;
-function resetMfa(){mfaFactor=null;$('mfaWrap').classList.add('hidden');document.querySelectorAll('#form > label, #form > input').forEach(x=>x.classList.remove('hidden'));$('nameWrap').classList.toggle('hidden',mode!=='signup');$('sub').textContent=mode==='signup'?'Create account':'Log in'}
+function resetMfa(){mfaFactor=null;$('mfaWrap').classList.add('hidden');document.querySelectorAll('#form > label, #form > input').forEach(x=>x.classList.remove('hidden'));document.querySelectorAll('#form > div:not(#mfaWrap)').forEach(x=>x.classList.remove('hidden'));document.querySelectorAll('.sOnly').forEach(x=>x.classList.toggle('hidden',mode!=='signup'));$('sub').textContent=mode==='signup'?'Create account':'Log in'}
+const pwOk=p=>({len:p.length>=8,case:/[a-z]/.test(p)&&/[A-Z]/.test(p),num:/\d/.test(p),sym:/[^A-Za-z0-9]/.test(p)});
+function chk(){const o=pwOk($('fPass').value);document.querySelectorAll('#rules li').forEach(li=>{const g=o[li.dataset.r];li.style.color=g?'#2ecc71':'';li.textContent=(g?'✓ ':'○ ')+li.textContent.replace(/^[✓○] /,'')})}
+$('fPass').addEventListener('input',chk);
+$('showPw').onclick=()=>{const h=$('fPass').type==='password';$('fPass').type=h?'text':'password';$('fConf').type=h?'text':'password';$('showPw').textContent=h?'Hide':'Show'};
+function signupCheck(){if(!$('fName').value.trim()||!$('fLast').value.trim())return 'Enter your first and last name.';
+ if(!/^[6-9]\d{9}$/.test($('fPhone').value.trim()))return 'Enter a valid 10-digit mobile number.';
+ const o=pwOk($('fPass').value);if(!(o.len&&o.case&&o.num&&o.sym))return 'Password needs 8+ characters with upper and lower case, a number and a special character.';
+ if($('fPass').value!==$('fConf').value)return 'Passwords do not match.';
+ if(!$('fTc').checked)return 'Please accept the trading rules and terms.';
+ if(!$('fUs').checked)return 'Please confirm the US tax residency declaration.';return ''}
 function showErr(m){$('err').textContent=m;$('err').classList.remove('hidden')}
 $('form').addEventListener('submit',async e=>{e.preventDefault();$('err').classList.add('hidden');
  const f=getF();if(f.until&&f.until>Date.now()){showErr('Too many wrong attempts. Try again in '+Math.ceil((f.until-Date.now())/1000)+' seconds.');return}
  $('sub').disabled=true;let r;
  try{
   if(mfaFactor)r=await DVX.verifyLogin(mfaFactor,$('fCode').value);
-  else if(mode==='signup')r=await DVX.register($('fName').value,$('fEmail').value,$('fPass').value);
+  else if(mode==='signup'){const v=signupCheck();if(v){showErr(v);$('sub').disabled=false;return}
+   r=await DVX.register($('fName').value.trim()+' '+$('fLast').value.trim(),$('fEmail').value,$('fPass').value,{phone:'+91'+$('fPhone').value.trim(),referral:$('fRef').value.trim()||null})}
   else r=await DVX.login($('fEmail').value,$('fPass').value);
  }catch(x){r={err:'Something went wrong. Check your connection and try again.'}}
  $('sub').disabled=false;
- if(r.mfa){mfaFactor=r.factorId;document.querySelectorAll('#form > label, #form > input, #nameWrap').forEach(x=>x.classList.add('hidden'));$('mfaWrap').classList.remove('hidden');$('fCode').value='';$('fCode').focus();$('sub').textContent='Verify';return}
+ if(r.mfa){mfaFactor=r.factorId;document.querySelectorAll('#form > label, #form > input, #form > div:not(#mfaWrap), #form .sOnly').forEach(x=>x.classList.add('hidden'));$('mfaWrap').classList.remove('hidden');$('fCode').value='';$('fCode').focus();$('sub').textContent='Verify';return}
  if(r.err){
   if(mode==='login'||mfaFactor){const n=(f.n||0)+1;setF({n,until:n>=5?Date.now()+Math.min(900,60*Math.pow(2,n-5))*1000:0})}
   showErr(r.err);return}
