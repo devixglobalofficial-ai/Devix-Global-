@@ -208,7 +208,7 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
     <p class="text-xs uppercase tracking-widest text-[#d4af37] mb-4">Web trading terminal</p>
     <h1 class="text-4xl md:text-6xl font-semibold leading-[1.05] tracking-tight">Trade gold, crypto and forex from one clean screen.</h1>
     <p class="mt-5 text-lg text-[#aab3c0] max-w-xl">Live charts, one-click orders, take profit and stop loss, a risk calculator and a built-in wallet. Open an account and start in your browser.</p>
-    <div class="mt-8 flex flex-wrap gap-3"><button data-open="signup" class="px-6 py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">Open an account</button><button data-open="login" class="px-6 py-3 rounded-lg border border-[#2a2636] hover:bg-[#171520]">Log in</button></div>
+    <div id="heroBtns" class="mt-8 flex flex-wrap gap-3"><button data-open="signup" class="px-6 py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">Open an account</button><button data-open="login" class="px-6 py-3 rounded-lg border border-[#2a2636] hover:bg-[#171520]">Log in</button></div>
     <p class="mt-4 text-xs text-[#6d7685]">Trading leveraged products carries a high risk of loss. See the risk notice below.</p>
    </div>
    <div class="rounded-2xl border border-[#2a2636] bg-[#0e0d14]/80 p-4">
@@ -259,7 +259,7 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
    <li class="rounded-xl border border-[#2a2636] bg-[#121019] p-6"><div class="text-[#d4af37] font-semibold">2</div><div class="mt-2 font-medium">Fund your wallet</div><p class="mt-1 text-sm text-[#8b95a5]">Send a deposit request. Funds are added once our team approves it.</p></li>
    <li class="rounded-xl border border-[#2a2636] bg-[#121019] p-6"><div class="text-[#d4af37] font-semibold">3</div><div class="mt-2 font-medium">Open the terminal</div><p class="mt-1 text-sm text-[#8b95a5]">Pick a market, set your lots, and place your first order.</p></li>
   </ol>
-  <div class="mt-10 rounded-2xl border border-[#3b2f66] bg-gradient-to-br from-[#241a45] via-[#14111f] to-[#0e0d14] p-8 flex flex-wrap items-center justify-between gap-4"><div><div class="text-xl font-semibold">Ready when you are.</div><div class="text-sm text-[#b9a8e8] mt-1">Your account opens in under a minute.</div></div><button data-open="signup" class="px-6 py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">Open an account</button></div>
+  <div class="mt-10 rounded-2xl border border-[#3b2f66] bg-gradient-to-br from-[#241a45] via-[#14111f] to-[#0e0d14] p-8 flex flex-wrap items-center justify-between gap-4"><div><div class="text-xl font-semibold">Ready when you are.</div><div class="text-sm text-[#b9a8e8] mt-1">Your account opens in under a minute.</div></div><span id="ctaBtn"><button data-open="signup" class="px-6 py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">Open an account</button></span></div>
  </section>
 </main>
 
@@ -294,6 +294,9 @@ const me=DVX.me();
 $('navBtns').innerHTML=me
  ?`<a href="${me.role==='admin'?'admin.html':'terminal.html'}" class="px-4 py-2 rounded-lg bg-[#d4af37] text-black font-semibold">${me.role==='admin'?'Admin panel':'Open terminal'}</a><button id="out" class="px-3 py-2 rounded-lg border border-[#2a2636] text-[#aab3c0] hover:bg-[#171520]">Log out</button>`
  :`<button data-open="login" class="px-4 py-2 rounded-lg border border-[#2a2636] hover:bg-[#171520]">Log in</button><button data-open="signup" class="px-4 py-2 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">Sign up</button>`;
+if(me){const go=me.role==='admin'?'admin.html':'terminal.html',lbl=me.role==='admin'?'Admin panel':'Open terminal';
+ $('heroBtns').innerHTML=`<a href="${go}" class="px-6 py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">${lbl}</a>`;
+ $('ctaBtn').innerHTML=`<a href="${go}" class="px-6 py-3 rounded-lg bg-[#d4af37] text-black font-semibold hover:bg-[#e6c75a]">${lbl}</a>`}
 if($('out'))$('out').onclick=()=>{DVX.logout().then(()=>location.reload())};
 if(DVX.error){const b=document.createElement('div');b.className='bg-[#2a1517] border-b border-[#ff4d4f] text-[#ff9a9b] text-sm text-center px-4 py-2';b.textContent=DVX.error==='not-configured'?'Setup needed: add your Supabase URL and key in devix-config.js, then reload.':'Could not reach Supabase. Check devix-config.js and your connection.';document.body.prepend(b)}
 
