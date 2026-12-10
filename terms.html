@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>General Business Terms - Devix Capital</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#09090d;color:#d5dae3;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.7;font-size:15px}
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #1a1824;background:#0e0d14}
+.logo{display:flex;align-items:center;gap:8px;font-weight:600;color:#fff;text-decoration:none}
+.logo i{width:28px;height:28px;border-radius:6px;background:#d4af37;color:#000;font-style:normal;font-weight:900;display:grid;place-items:center;font-size:14px}
+.bar span{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#8b95a5}
+.w{max-width:780px;margin:0 auto;padding:8px 16px 40px}
+.hero{padding:28px 0 8px}
+.hero h1{font-size:30px;line-height:1.2;margin:0 0 8px;color:#fff}
+.hero p{margin:0;color:#8b95a5;font-size:14px}
+.hero:after{content:"";display:block;width:56px;height:3px;border-radius:2px;background:#8b5cf6;margin-top:18px}
+.toc{background:#121019;border:1px solid #221f2e;border-radius:14px;padding:16px 20px;margin:22px 0}
+.toc b{display:block;margin-bottom:6px;color:#fff}
+.toc ol{margin:0;padding-left:22px;columns:2;column-gap:28px}
+.toc li{margin:3px 0;break-inside:avoid}
+.toc a{color:#b79cff;text-decoration:none;font-size:14px}
+section{padding-top:6px}
+h2{font-size:18px;margin:34px 0 8px;color:#fff;counter-increment:h;display:flex;gap:10px;align-items:baseline;border-top:1px solid #1a1824;padding-top:24px}
+h2:before{content:counter(h) ".";color:#8b5cf6;font-weight:700}
+main{counter-reset:h}
+p{margin:8px 0}
+ul{margin:8px 0;padding-left:20px}
+li{margin:5px 0}
+.risk{background:#1f0f12;border:1px solid #6b1f26;color:#ff9a9b;border-radius:12px;padding:14px 16px;font-size:14px;margin:34px 0 14px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #1a1824;vertical-align:top}
+th{color:#8b95a5;font-weight:500;background:#0e0d14}
+.s{overflow-x:auto;border:1px solid #1a1824;border-radius:10px}
+.s table{margin:0}
+small{color:#6d7685}
+footer{border-top:1px solid #1a1824;background:#0e0d14;padding:16px;text-align:center;font-size:12px;color:#6d7685}
+footer a{color:#8b95a5}
+@media(max-width:560px){.toc ol{columns:1}.hero h1{font-size:25px}}
+@media print{body{background:#fff;color:#111}.bar{position:static;background:#fff;border-bottom:1px solid #ccc}.logo,.hero h1,h2{color:#111}.toc,.risk,.s,th{background:#fff;border-color:#ccc;color:#111}.toc a{color:#111}footer{background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar"><a class="logo" href="index.html"><i>D</i>Devix Capital</a><span>General Business Terms</span></div>
+<main class="w">
+<div class="hero"><h1>General Business Terms</h1><p>How trading, margin, verification and withdrawals work on Devix Capital.</p></div>
+<nav class="toc"><b>Contents</b><ol><li><a href="#s1">1. Prices and spreads</a></li><li><a href="#s2">2. Opening and closing positions</a></li><li><a href="#s3">3. Order types and minimum distance</a></li><li><a href="#s4">4. Margin, margin call and stop-out</a></li><li><a href="#s5">5. Trading hours</a></li><li><a href="#s6">6. Identity verification</a></li><li><a href="#s7">7. Suspicious activity</a></li><li><a href="#s8">8. Complaints and disputes</a></li><li><a href="#s9">9. Account security</a></li><li><a href="#risk">Risk warning</a></li></ol></nav>
+<section id="s1"><h2>1. Prices and spreads</h2>
+<ul>
+<li>Prices shown on the platform are indicative. They can differ from the price of the underlying market and from prices on other platforms.</li>
+<li>Buy orders and long positions open at the <b>Ask</b> price. Sell orders and short positions open at the <b>Bid</b> price. The difference is the spread.</li>
+<li>Spreads shown are typical values. They can widen when the market is fast or thin.</li>
+<li>If the price feed is interrupted, the platform may rebuild price history from another source.</li>
+</ul>
+
+</section><section id="s2"><h2>2. Opening and closing positions</h2>
+<ul>
+<li>To open a position you choose the instrument, the volume (lots) and the direction. Minimum volume is 0.01 lot and maximum is 10 lots per order.</li>
+<li>An order is rejected if free margin is too low, if the market is closed, if the price is invalid, or if the account is locked.</li>
+<li>You can close a position fully, or close half of it. The remaining part stays open.</li>
+<li>Closing a position uses the Bid for longs and the Ask for shorts at the time of the request.</li>
+</ul>
+
+</section><section id="s3"><h2>3. Order types and minimum distance</h2>
+<div class="s"><table>
+<tr><th>Order</th><th>What it does</th></tr>
+<tr><td>Market (Buy / Sell)</td><td>Opens a position now at the current price.</td></tr>
+<tr><td>Buy Limit</td><td>Opens a long when the Ask falls to your price. Your price is below the Ask. It fills at your price.</td></tr>
+<tr><td>Buy Stop</td><td>Opens a long when the Ask rises to your price. Your price is above the Ask. It fills at the market price when triggered.</td></tr>
+<tr><td>Sell Limit</td><td>Opens a short when the Bid rises to your price. Your price is above the Bid. It fills at your price.</td></tr>
+<tr><td>Sell Stop</td><td>Opens a short when the Bid falls to your price. Your price is below the Bid. It fills at the market price when triggered.</td></tr>
+<tr><td>Stop Loss / Take Profit</td><td>Closes a position at a worse level (stop loss) or a better level (take profit) than the current price.</td></tr>
+</table></div>
+<p>Every pending price, stop loss and take profit must be at least this far from the market price:</p>
+<div class="s"><table>
+<tr><th>Instrument</th><th>Minimum distance</th></tr>
+<tr><td>XAUUSD (Gold)</td><td>0.50</td></tr>
+<tr><td>BTCUSD (Bitcoin)</td><td>30.00</td></tr>
+<tr><td>EURUSD</td><td>0.0003 (3 pips)</td></tr>
+</table></div>
+<ul>
+<li>For a long position the distance is measured from the Bid. For a short position it is measured from the Ask. For a pending order it is measured from the order price.</li>
+<li>Pending orders stay active until you cancel them. When a pending order triggers and free margin is not enough, the order is cancelled.</li>
+<li>Stop orders and stop losses can execute at a worse price than the level you set when the market moves fast. Limit orders and take profits can execute at a better price.</li>
+</ul>
+
+</section><section id="s4"><h2>4. Margin, margin call and stop-out</h2>
+<ul>
+<li>Margin is the amount held to keep a position open. Free margin is equity minus margin. Margin level is equity divided by margin, in percent.</li>
+<li><b>Margin call:</b> when margin level falls below <b>100%</b>, the platform shows a warning. You should add funds or close positions.</li>
+<li><b>Stop-out:</b> when margin level falls to <b>50%</b> or lower, positions are closed automatically at the market price. The position with the largest floating loss is closed first, and this repeats until margin level is back above 50%.</li>
+<li><b>Negative balance protection:</b> if a stop-out leaves the account below zero, the balance is reset to $0.00. You cannot lose more than you deposited.</li>
+<li>You are responsible for watching your account. Stop-out can still happen at a price worse than the level you expected.</li>
+<li>Stop-out runs while your terminal is open. Keep enough free margin and use stop losses.</li>
+</ul>
+
+</section><section id="s5"><h2>5. Trading hours</h2>
+<ul>
+<li>Bitcoin trades every day, all day.</li>
+<li>Gold and EURUSD are closed on weekends: from Friday 22:00 UTC to Sunday 22:00 UTC (Saturday 03:30 to Monday 03:30 India time).</li>
+<li>While a market is closed you cannot open, close or modify positions in it, and stop loss, take profit and pending orders do not trigger. They resume when the market opens.</li>
+<li>Open positions are carried over to the next trading day.</li>
+</ul>
+
+</section><section id="s6"><h2>6. Identity verification</h2>
+<ul>
+<li>Give complete, true and current details when you register. Tell us if they change.</li>
+<li>We may ask for ID, proof of address, source of funds or other documents at any time.</li>
+<li>Withdrawals need completed KYC and approval from our team. We may delay or refuse a withdrawal if details are incomplete or documents are not provided.</li>
+<li>Deposits and withdrawals must use a payment method in your own name.</li>
+<li>If you lose access to your login or your two-factor method, we may check your identity again and may hold withdrawals for at least 24 hours after a security change.</li>
+</ul>
+
+</section><section id="s7"><h2>7. Suspicious activity</h2>
+<p>We monitor activity and may pause, reject or reverse an operation, lock an account, or return funds to the original payment method while we review. Examples we look for:</p>
+<ul>
+<li>Many deposits and withdrawals with little or no trading.</li>
+<li>Operations with no clear purpose.</li>
+<li>Refusing to give the documents or information we ask for.</li>
+<li>False, mixed-up or forged information or documents.</li>
+<li>Payments from a third party, or letting someone else use your account.</li>
+<li>Abuse of the platform, price errors or the trading system.</li>
+</ul>
+
+</section><section id="s8"><h2>8. Complaints and disputes</h2>
+<ul>
+<li>You can raise a complaint with our support team. Our server records (orders, prices, logs) are the main reference when we review it.</li>
+<li>Prices from other platforms or brokers are not used as proof, because prices differ between providers.</li>
+<li>We do not accept complaints about orders that failed because of a weak internet connection, technical work on the system, or a closed market.</li>
+<li>If we find a trade was opened or closed because of a platform error or a wrong price, we may correct it. That can mean restoring a position or removing one.</li>
+</ul>
+
+</section><section id="s9"><h2>9. Account security</h2>
+<ul>
+<li>Keep your password and two-factor codes private. Devix Capital will never ask for them.</li>
+<li>Check your login activity and devices in Profile and Security. Log out of all devices if something looks wrong.</li>
+</ul>
+
+</section>
+<div class="risk" id="risk"><b>Risk warning.</b> Leveraged products such as CFDs, forex, gold and crypto carry a high risk of losing money quickly. Do not trade with money you cannot afford to lose. Past results do not predict future results. Make sure you understand the risks and that trading is legal where you live.</div>
+<p><small>Values on this page (margin call 100%, stop-out 50%, minimum distances, trading hours, lot limits) are the ones the platform uses today. If they change, this page will be updated.</small></p>
+</main>
+<footer><a href="index.html">Home</a> &middot; Devix Capital General Business Terms &middot; &copy; <span id="y"></span> Devix Capital<script>document.getElementById('y').textContent=new Date().getFullYear()</script></footer>
+</body>
+</html>
