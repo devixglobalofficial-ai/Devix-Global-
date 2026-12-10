@@ -221,11 +221,10 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
  <section id="markets" class="max-w-6xl mx-auto px-4 py-16">
   <h2 class="text-2xl md:text-3xl font-semibold tracking-tight">Markets</h2>
   <p class="mt-2 text-[#8b95a5]">Four instruments, each with its own spread and 1:500 leverage in the terminal.</p>
-  <div class="mt-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+  <div class="mt-8 grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
    <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="text-[#d4af37] text-sm font-semibold">XAUUSD</div><div class="mt-1 font-medium">Gold</div><p class="mt-2 text-sm text-[#8b95a5]">The classic safe-haven market.</p></div>
    <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="text-[#d4af37] text-sm font-semibold">BTCUSD</div><div class="mt-1 font-medium">Bitcoin</div><p class="mt-2 text-sm text-[#8b95a5]">Round-the-clock crypto trading.</p></div>
    <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="text-[#d4af37] text-sm font-semibold">EURUSD</div><div class="mt-1 font-medium">Euro / US Dollar</div><p class="mt-2 text-sm text-[#8b95a5]">The most traded currency pair.</p></div>
-   <div class="rounded-xl border border-[#2a2636] bg-[#121019] p-5"><div class="text-[#d4af37] text-sm font-semibold">US30</div><div class="mt-1 font-medium">Dow Jones 30</div><p class="mt-2 text-sm text-[#8b95a5]">Index trading on the US blue chips.</p></div>
   </div>
  </section>
 
@@ -337,7 +336,6 @@ $('form').addEventListener('submit',async e=>{e.preventDefault();$('err').classL
 const T=[['BTCUSDT','BTCUSD','Bitcoin',2],['PAXGUSDT','XAUUSD','Gold',2],['EURUSDT','EURUSD','Euro / US Dollar',5]];
 const row={};
 $('ticker').innerHTML=T.map(([s,n,l])=>`<div class="flex items-center justify-between px-2 py-3"><div><div class="font-semibold">${n}</div><div class="text-xs text-[#6d7685]">${l}</div></div><div class="text-right num"><div id="p-${s}" class="text-lg font-semibold">—</div><div id="c-${s}" class="text-xs text-[#6d7685]">—</div></div></div>`).join('')
- +`<div class="flex items-center justify-between px-2 py-3"><div><div class="font-semibold">US30</div><div class="text-xs text-[#6d7685]">Dow Jones 30</div></div><div class="text-xs text-[#6d7685]">Prices inside the terminal</div></div>`;
 const open={};
 T.forEach(([s,,,d])=>fetch('https://api.binance.com/api/v3/ticker/24hr?symbol='+s).then(r=>r.json()).then(j=>{if(j&&j.openPrice){open[s]=parseFloat(j.openPrice);if(j.lastPrice)paint(s,parseFloat(j.lastPrice),d)}}).catch(()=>{}));
 function paint(s,p,d){$('p-'+s).textContent=p.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
