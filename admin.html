@@ -206,6 +206,11 @@ if(!ME||ME.role!=='admin'){location.replace('index.html')}
 const STEPS=['Personal details','ID verification','Proof of address'];
 const cls=n=>n>=0?'text-[#2ecc71]':'text-[#ff4d4f]';
 const kycLabel=k=>k.every(v=>v===2)?'Verified':k.some(v=>v===1)?'Under review':'Unverified';
+const flagsOf=(u,tx,accts)=>{const f=[];
+ const moves=tx.filter(x=>x.uid===u.id&&x.status!=='Rejected'&&(x.type==='Deposit'||x.type==='Withdrawal')).length;
+ const trades=accts.filter(a=>a.uid===u.id).reduce((n,a)=>n+(a.hist||[]).length+(a.pos||[]).length,0);
+ if(moves>=3&&trades<=1)f.push('Funds moved, little trading');
+ return f};
 const chip=s=>{const g=s==='Completed'||s==='Verified'||s==='Active',r=s==='Rejected'||s==='Frozen',a=s==='Processing'||s==='Under review';
  return html`<span class=${'px-2 py-0.5 rounded text-[11px] whitespace-nowrap '+(g?'bg-[#2ecc71]/15 text-[#2ecc71]':r?'bg-[#ff4d4f]/15 text-[#ff4d4f]':a?'bg-[#ffb020]/15 text-[#ffb020]':'bg-[#2a2636] text-[#8b95a5]')}>${s}</span>`};
 const th='text-left font-normal text-[#6d7685] px-3 py-2 whitespace-nowrap',td='px-3 py-2 whitespace-nowrap num';
@@ -274,7 +279,7 @@ function App(){
     </div>`}
 
     ${tab==='users'&&!su&&html`<div><div class="flex flex-wrap items-center justify-between gap-3 mb-4"><h1 class="text-xl font-semibold">Users</h1><input value=${q} onInput=${e=>setQ(e.target.value)} placeholder="Search name, email or account" class="w-64 bg-[#121019] border border-[#2a2636] rounded-lg px-3 py-2 text-sm"/></div>
-     ${fl.length?Tbl(['Name','Email','Account','Wallet','Trading accounts','KYC','Trading','Joined',''],fl.map(u=>html`<tr key=${u.id} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${u.name}</td><td class=${td}>${u.email}</td><td class=${td}>#${u.acct}</td><td class=${td}>${money(u.funded||0)}</td><td class=${td}>${accts.filter(a=>a.uid===u.id&&!a.archived).length}</td><td class=${td}>${chip(kycLabel(u.kyc||[0,0,0]))}</td><td class=${td}>${chip(u.frozen?'Frozen':'Active')}</td><td class=${td}>${u.joined}</td><td class=${td}>${B('Manage',()=>setSel(u.id))}</td></tr>`)):Empty(users.length?'No user matches your search.':'No users yet. Sign-ups from the home page appear here.')}</div>`}
+     ${fl.length?Tbl(['Name','Email','Account','Wallet','Trading accounts','KYC','Trading','Flags','Joined',''],fl.map(u=>html`<tr key=${u.id} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${u.name}</td><td class=${td}>${u.email}</td><td class=${td}>#${u.acct}</td><td class=${td}>${money(u.funded||0)}</td><td class=${td}>${accts.filter(a=>a.uid===u.id&&!a.archived).length}</td><td class=${td}>${chip(kycLabel(u.kyc||[0,0,0]))}</td><td class=${td}>${chip(u.frozen?'Frozen':'Active')}</td><td class=${td}>${flagsOf(u,tx,accts).map(x=>html`<span key=${x} title="3 or more deposits/withdrawals with almost no trading. Review before approving withdrawals." class="px-2 py-0.5 rounded bg-[#f5c451]/15 text-[#f5c451] text-xs whitespace-nowrap">${x}</span>`)}</td><td class=${td}>${u.joined}</td><td class=${td}>${B('Manage',()=>setSel(u.id))}</td></tr>`)):Empty(users.length?'No user matches your search.':'No users yet. Sign-ups from the home page appear here.')}</div>`}
 
     ${tab==='users'&&su&&html`<div><button onClick=${()=>setSel(null)} class="text-sm text-[#8b95a5] hover:text-white mb-3">← All users</button>
      <div class="flex flex-wrap items-start justify-between gap-3 mb-4"><div><h1 class="text-xl font-semibold">${su.name}</h1><div class="text-sm text-[#8b95a5]">${su.email} · Account #${su.acct} · Joined ${su.joined}</div></div>
