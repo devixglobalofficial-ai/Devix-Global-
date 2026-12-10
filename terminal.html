@@ -233,19 +233,28 @@ const FEED={BTCUSD:'BTCUSDT',XAUUSD:'PAXGUSDT',EURUSD:'EURUSDT'};
 const LIVE={},LIVE_T={},HOPEN={},CDV={},HLOAD={};
 const isLive=k=>LIVE[k]!=null&&Date.now()-LIVE_T[k]<15000;
 const KLI={60:'1m',300:'5m',900:'15m',3600:'1h',14400:'4h',86400:'1d'};
+const HOSTS=['https://api.binance.com','https://data-api.binance.vision','https://api1.binance.com','https://api-gcp.binance.com'];
+const WSS=['wss://stream.binance.com:9443','wss://data-stream.binance.vision','wss://stream.binance.com:443'];
+let HI=0;
+const bfetch=(path,n)=>{n=n||0;return fetch(HOSTS[(HI+n)%HOSTS.length]+path).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HI=(HI+n)%HOSTS.length;return j}).catch(e=>{if(n<HOSTS.length-1)return bfetch(path,n+1);throw e})};
 function startFeed(){
- const back=Object.fromEntries(Object.entries(FEED).map(([k,v])=>[v,k]));let ws,retry=0;
- const open=()=>{try{ws=new WebSocket('wss://stream.binance.com:9443/stream?streams='+Object.values(FEED).map(v=>v.toLowerCase()+'@bookTicker').join('/'))}catch(e){return}
+ const back=Object.fromEntries(Object.entries(FEED).map(([k,v])=>[v,k]));let ws,retry=0,wi=0;
+ const set=(k,v)=>{if(k&&v>0){LIVE[k]=v;LIVE_T[k]=Date.now()}};
+ const open=()=>{try{ws=new WebSocket(WSS[wi%WSS.length]+'/stream?streams='+Object.values(FEED).map(v=>v.toLowerCase()+'@bookTicker').join('/'))}catch(e){wi++;return setTimeout(open,3000)}
   ws.onopen=()=>{retry=0};
-  ws.onmessage=e=>{try{const d=JSON.parse(e.data).data,k=back[d.s];if(k){LIVE[k]=(parseFloat(d.b)+parseFloat(d.a))/2;LIVE_T[k]=Date.now()}}catch(_){}};
-  ws.onclose=()=>setTimeout(open,Math.min(30000,2000*++retry));
+  ws.onmessage=e=>{try{const d=JSON.parse(e.data).data;set(back[d.s],(parseFloat(d.b)+parseFloat(d.a))/2)}catch(_){}};
+  ws.onclose=()=>{wi++;setTimeout(open,Math.min(15000,1500*++retry))};
   ws.onerror=()=>{try{ws.close()}catch(_){}}};
  open();
- Object.entries(FEED).forEach(([k,v])=>fetch('https://api.binance.com/api/v3/ticker/24hr?symbol='+v).then(r=>r.json()).then(j=>{if(j&&j.openPrice)HOPEN[k]=parseFloat(j.openPrice)}).catch(()=>{}));
+ /* fallback: if the websocket is blocked on this network, poll REST every 2s */
+ const poll=()=>{if(document.hidden)return;if(Object.keys(FEED).every(k=>isLive(k)&&Date.now()-LIVE_T[k]<4000))return;
+  bfetch('/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(Object.values(FEED)))).then(a=>{a.forEach(x=>set(back[x.symbol],parseFloat(x.price)))}).catch(()=>{})};
+ setInterval(poll,2000);poll();
+ Object.entries(FEED).forEach(([k,v])=>bfetch('/api/v3/ticker/24hr?symbol='+v).then(j=>{if(j&&j.openPrice)HOPEN[k]=parseFloat(j.openPrice)}).catch(()=>{}));
 }
 function loadHist(sym,tf,cb){
  const v=FEED[sym],k=sym+tf;if(!v||HLOAD[k])return;HLOAD[k]=1;
- fetch('https://api.binance.com/api/v3/klines?symbol='+v+'&interval='+KLI[tf]+'&limit=300').then(r=>r.json()).then(a=>{
+ bfetch('/api/v3/klines?symbol='+v+'&interval='+KLI[tf]+'&limit=300').then(a=>{
   if(!Array.isArray(a))throw 0;
   CD[k]=a.map(x=>({t:x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4]}));CDV[k]=(CDV[k]||0)+1;cb&&cb()}).catch(()=>{HLOAD[k]=0});
 }
@@ -657,11 +666,6 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
  </div>`;
 }
 
-function TVChart({sym}){
- useEffect(()=>{if(!document.getElementById('tvw')){const x=document.createElement('script');x.id='tvw';x.type='module';x.src='https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js';document.head.appendChild(x)}},[]);
- return html`<div class="w-full h-full"><tv-advanced-chart key=${sym} symbol=${M[sym].tv} theme="dark" interval="3" studies='["STD;EMA","STD;RSI","Volume@tv-basicstudies"]' watchlist="OANDA:EURUSD,OANDA:GBPUSD,OANDA:XAUUSD,BITSTAMP:BTCUSD" allow-symbol-change="false" show-date-ranges style="display:block;width:100%;height:100%"></tv-advanced-chart></div>`;
-}
-
 function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill}){
  const [view,setView]=useState('single'),[tf,setTf]=useState(60),[ind,setInd]=useState({ema:true,bb:false,rsi:false}),[tool,setTool]=useState(null),[dr,setDr]=useState({}),[ao,setAo]=useState(false),[ap,setAp]=useState(''),[rq,setRq]=useState(null),[tz,setTz]=useState('local'),[mk,setMk]=useState(true);
  const tb=on=>'px-2 py-1 rounded text-xs whitespace-nowrap '+(on?'bg-[#8b5cf6] text-white font-medium':'text-[#aab3c0] hover:bg-[#1a1824]');
@@ -671,7 +675,7 @@ function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill}){
  const T=(k,l)=>html`<button key=${k} onClick=${()=>setTool(tool===k?null:k)} class=${tb(tool===k)}>${l}</button>`;
  return html`<div class="w-full h-full flex flex-col bg-[#09090d]">
   <div class="shrink-0 flex items-center gap-0.5 px-2 py-1.5 border-b border-[#1a1824] bg-[#0e0d14] overflow-x-auto">
-   ${[['single','Single view'],['multi','4-chart view'],['tv','TradingView']].map(([k,l])=>html`<button key=${k} onClick=${()=>setView(k)} class=${tb(view===k)}>${l}</button>`)}<${Sep}/>
+   ${[['single','Single view'],['multi','4-chart view']].map(([k,l])=>html`<button key=${k} onClick=${()=>setView(k)} class=${tb(view===k)}>${l}</button>`)}<${Sep}/>
    ${TFS.map(([l,s])=>html`<button key=${l} onClick=${()=>setTf(s)} class=${tb(tf===s)}>${l}</button>`)}<${Sep}/>
    ${[['ema','EMA 20'],['bb','Bollinger Bands'],['rsi','RSI']].map(([k,l])=>html`<button key=${k} onClick=${()=>setInd(v=>({...v,[k]:!v[k]}))} class=${tb(ind[k])}>${l}</button>`)}<${Sep}/>
    ${T('t','Trendline')}${T('h','Horizontal line')}${T('f','Fibonacci')}
@@ -680,7 +684,7 @@ function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill}){
    ${ao&&html`<input type="number" value=${ap} onChange=${e=>setAp(e.target.value)} placeholder=${'Price for '+sym} class="w-28 bg-[#09090d] border border-[#2a2636] rounded px-2 py-1 text-xs num"/><button onClick=${()=>{const v=parseFloat(ap);if(v>0){onAlert(sym,v);setAp('');setAo(false)}}} class="px-2 py-1 rounded text-xs bg-[#d4af37] text-black font-medium">Set</button>`}
    ${tool&&html`<span class="ml-2 text-xs text-[#b79cff] whitespace-nowrap">${tool==='h'?'Click once to place the line':'Click two points on the chart'}</span>`}
   </div>
-  <div class="flex-1 min-h-0">${view==='tv'?html`<${TVChart} sym=${sym}/>`:view==='single'?ch(sym):html`<div class="grid grid-cols-2 grid-rows-2 h-full gap-px bg-[#1a1824]">${MULTI.map(s=>html`<div key=${s} onClick=${()=>setSym(s)} class=${'min-h-0 min-w-0 bg-[#09090d] '+(s===sym?'ring-1 ring-inset ring-[#8b5cf6]':'')}>${ch(s)}</div>`)}</div>`}</div>${bar}</div>`;
+  <div class="flex-1 min-h-0">${view==='single'?ch(sym):html`<div class="grid grid-cols-2 grid-rows-2 h-full gap-px bg-[#1a1824]">${MULTI.map(s=>html`<div key=${s} onClick=${()=>setSym(s)} class=${'min-h-0 min-w-0 bg-[#09090d] '+(s===sym?'ring-1 ring-inset ring-[#8b5cf6]':'')}>${ch(s)}</div>`)}</div>`}</div>${bar}</div>`;
 }
 
 function App(){
@@ -692,7 +696,7 @@ function App(){
  const [lots,setLots]=useState(0.01);
  const [tp,setTp]=useState('');const [sl,setSl]=useState('');const [pp,setPp]=useState('');
  const [dep,setDep]=useState(false);const [toast,setToast]=useState(null);
- const [view,setView]=useState("home");const [htab,setHtab]=useState("dash");const [mode,setMode]=useState("regular");const [rk,setRk]=useState("1");const [rp,setRp]=useState("20");const [killU,setKill]=useState(false),[frozen,setFrozen]=useState(!!U.frozen);const kill=killU||frozen;const [kyc,setKyc]=useState(U.kyc||[0,0,0]);const [ptab,setPtab]=useState('home'),[,force]=useState(0),[curId,setCurId]=useState(null);const Ar=useRef(null);const accts=DVX.accountsOf(U.id);const A=accts.find(a=>a.id===curId)||null;CURLEV=A?A.lev:500;const ME=DVX.me()||U;
+ const [view,setView]=useState("terminal");const [htab,setHtab]=useState("dash");const [mode,setMode]=useState("regular");const [rk,setRk]=useState("1");const [rp,setRp]=useState("20");const [killU,setKill]=useState(false),[frozen,setFrozen]=useState(!!U.frozen);const kill=killU||frozen;const [kyc,setKyc]=useState(U.kyc||[0,0,0]);const [ptab,setPtab]=useState('home'),[,force]=useState(0),[curId,setCurId]=useState(null);const Ar=useRef(null);const accts=DVX.accountsOf(U.id);const A=accts.find(a=>a.id===curId)||null;CURLEV=A?A.lev:500;const ME=DVX.me()||U;
  const flash=(t,bad)=>{setToast({t,bad});setTimeout(()=>setToast(null),2600)};
 
  const seen=useRef({});useEffect(()=>{S.al.forEach(a=>{if(a.hit&&!seen.current[a.id]){seen.current[a.id]=1;flash(`Price alert: ${a.sym} reached ${a.price}`)}})},[S.al]);
