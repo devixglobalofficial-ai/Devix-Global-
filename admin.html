@@ -226,7 +226,9 @@ function Gate({done}){
   ${(tot||st)&&html`<input inputmode="numeric" maxLength=6 value=${code} onInput=${e=>setCode(e.target.value.replace(/\D/g,''))} onKeyDown=${e=>{if(e.key==='Enter'&&code.length===6)go()}} placeholder="123456" class=${IN}/>${err&&html`<p class="text-sm text-[#ff7a7c] mb-3">${err}</p>`}<button disabled=${busy||code.length!==6} onClick=${go} class="w-full py-3 rounded-lg bg-[#d4af37] text-black font-semibold disabled:opacity-40">${busy?'Checking…':'Continue'}</button>`}
   <button onClick=${()=>{DVX.logout().then(()=>{location.href='index.html'})}} class="w-full mt-3 text-xs text-[#8b95a5]">Log out</button></div></div>`;
 }
-function Root(){const [,t]=useState(0);return DVX.aal()==='aal2'?html`<${App}/>`:html`<${Gate} done=${()=>t(n=>n+1)}/>`}
+/* Testing: set to true before launch (and run admin-2fa-on.sql) */
+const ADMIN_2FA=false;
+function Root(){const [,t]=useState(0);return (!ADMIN_2FA||DVX.aal()==='aal2')?html`<${App}/>`:html`<${Gate} done=${()=>t(n=>n+1)}/>`}
 function App(){
  const [tab,setTab]=useState('over'),[,tick]=useState(0),[sel,setSel]=useState(null),[q,setQ]=useState(''),[toast,setToast]=useState('');
  useEffect(()=>{const id=setInterval(()=>tick(t=>t+1),2000);const on=()=>tick(t=>t+1);window.addEventListener('storage',on);return()=>{clearInterval(id);window.removeEventListener('storage',on)}},[]);
