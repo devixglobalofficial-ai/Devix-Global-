@@ -435,10 +435,10 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
 }
 
 const mkScan=q=>['XAUUSD','BTCUSD'].map(k=>{const m=q[k].mid,up=Math.random()<(m>=q[k].open?.7:.3);return{s:k,up,c:Math.round(55+Math.random()*30),m,sup:[m*.994,m*.986],res:[m*1.006,m*1.014],note:up?'Higher lows are holding above the 20 EMA. Buyers defend the first support.':'Price was rejected near resistance and momentum is fading.'}});
-const PM=[['UPI / Instant Bank','Instant · no fee'],['USDT Crypto','10–30 min · network fee only'],['Visa / Mastercard','Instant · no fee']];
-const FD=[['UPI ID or bank account'],['Network (TRC20 or ERC20)','Wallet address'],['Card number','Expiry (MM/YY)','CVV']];
-const FW=[['UPI ID or bank account'],['Network (TRC20 or ERC20)','Wallet address'],['Card number']];
-const SD=['Completed','Processing','Completed'],SW=['Completed','Processing','Processing'];
+const PM=[['UPI / Indian Bank','30 min – 24 hr · no fee'],['USDT Crypto','30 min – 24 hr · network fee only']];
+const FD=[['UPI ID or bank account'],['Network (TRC20 or ERC20)','Wallet address']];
+const FW=[['UPI ID or bank account'],['Network (TRC20 or ERC20)','Wallet address']];
+const SD=['Completed','Processing'],SW=['Completed','Processing'];
 const badge=s=>html`<span class=${'px-2 py-0.5 rounded text-[11px] '+(s==='Completed'||s==='Verified'?'bg-[#2ecc71]/15 text-[#2ecc71]':s==='Rejected'?'bg-[#ff4d4f]/15 text-[#ff4d4f]':s==='Unverified'?'bg-[#2a2636] text-[#8b95a5]':'bg-[#ffb020]/15 text-[#ffb020]')}>${s}</span>`;
 const Pills=(o,v,set)=>html`<div class="flex gap-1 flex-wrap">${o.map(x=>html`<button key=${x} onClick=${()=>set(x)} class=${'px-3 py-1 rounded-lg text-xs '+(v===x?'bg-[#1a1824] text-[#b79cff]':'text-[#8b95a5] hover:bg-[#171520]')}>${x}</button>`)}</div>`;
 
@@ -631,27 +631,32 @@ function Logins({onClose}){
 }
 
 
-function DepInfo(){
- const [rows,setRows]=useState([]),[cp,setCp]=useState('');
- useEffect(()=>{let on=true;(async()=>{try{const c=window.DVX&&DVX.client&&DVX.client();if(!c)return;const r=await c.from('deposit_methods').select('id,network,address,note,qr_data').eq('active',true).order('updated_at',{ascending:false});if(on&&!r.error)setRows(r.data||[])}catch(e){}})();return()=>{on=false}},[]);
- if(!rows.length)return null;
+function DepInfo({rows}){
+ const [cp,setCp]=useState('');
+ if(!rows||!rows.length)return null;
  const copy=async a=>{try{await navigator.clipboard.writeText(a)}catch(e){const t=document.createElement('textarea');t.value=a;document.body.appendChild(t);t.select();try{document.execCommand('copy')}catch(_){}t.remove()}setCp(a);setTimeout(()=>setCp(''),1600)};
- return html`<div class="mb-4"><div class="text-xs text-[#8b95a5] mb-2">Pay into one of these, then send the request below with the amount.</div>
-  ${rows.map(m=>html`<div key=${m.id} class=${CARD+' p-4 mb-2'}><div class="text-sm font-medium mb-2">${m.network}</div>
+ const CB=(a)=>html`<button onClick=${()=>copy(a)} class="ml-2 px-2 py-0.5 rounded bg-[#241a45] text-[11px] text-[#b79cff] shrink-0">${cp===a?'Copied':'Copy'}</button>`;
+ const Row=(l,v)=>v?html`<div class="flex items-center justify-between gap-2 py-1.5 border-b border-[#1d1a28]"><div class="min-w-0"><div class="text-[11px] text-[#6d7685]">${l}</div><div class="text-sm num break-all">${v}</div></div>${CB(v)}</div>`:null;
+ return html`<div class="mb-4"><div class="text-xs text-[#8b95a5] mb-2">Pay into one of these, then send the request below with the amount. Funds are added after the team confirms the payment (30 min to 24 hr).</div>
+  ${rows.map(m=>{const d=m.details||{};return html`<div key=${m.id} class=${CARD+' p-4 mb-2'}><div class="text-sm font-medium mb-2">${m.network}${m.kind==='bank'?' (Indian bank)':''}</div>
    ${m.qr_data&&html`<img src=${m.qr_data} alt="QR code" class="w-44 h-44 object-contain rounded-lg bg-white mx-auto mb-3"/>`}
-   <div class="text-xs num break-all text-[#c9d1dc] mb-2">${m.address}</div>
-   <button onClick=${()=>copy(m.address)} class="px-3 py-1.5 rounded-lg bg-[#241a45] text-xs text-[#b79cff]">${cp===m.address?'Copied':'Copy address'}</button>
-   <div class="text-xs text-[#ffb020] mt-2">Send only on the ${m.network} network. Other assets are lost.</div>
-   ${m.note&&html`<div class="text-xs text-[#8b95a5] mt-1">${m.note}</div>`}</div>`)}</div>`;
+   ${m.kind==='bank'?html`<div>${Row('Account holder',d.holder)}${Row('Account number',m.address)}${Row('IFSC',d.ifsc)}${Row('UPI ID',d.upi)}</div>`
+    :html`<div class="text-xs num break-all text-[#c9d1dc] mb-2">${m.address}</div><button onClick=${()=>copy(m.address)} class="px-3 py-1.5 rounded-lg bg-[#241a45] text-xs text-[#b79cff]">${cp===m.address?'Copied':'Copy address'}</button><div class="text-xs text-[#ffb020] mt-2">Send only on the ${m.network} network. Other assets are lost.</div>`}
+   ${m.note&&html`<div class="text-xs text-[#8b95a5] mt-2">${m.note}</div>`}</div>`})}</div>`;
 }
 function PayForm({dep,avail,onSubmit}){
+ const [rows,setRows]=useState(null);
+ useEffect(()=>{if(!dep)return;let on=true;(async()=>{try{const c=window.DVX&&DVX.client&&DVX.client();if(!c)return;const r=await c.from('deposit_methods').select('id,kind,network,address,note,qr_data,details').eq('active',true).order('updated_at',{ascending:false});if(on&&!r.error)setRows(r.data||[])}catch(e){}})();return()=>{on=false}},[dep]);
+ const allow=(dep&&rows&&rows.length)?[0,1].filter(i=>i===0?rows.some(m=>m.kind==='bank'):rows.some(m=>m.kind!=='bank')):[0,1];
+ const shown=dep&&rows&&rows.length?rows.filter(m=>m.kind==='bank'?allow.includes(0):allow.includes(1)):[];
  const [pm,setPm]=useState(0),[a,setA]=useState(''),[fv,setFv]=useState({}),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{if(!allow.includes(pm))setPm(allow[0]||0)},[allow.join()]);
  const F=(dep?FD:FW)[pm],amt=parseFloat(a)||0;
  const go=async()=>{if(amt<10)return setErr('Enter at least $10.');if(!F.every(l=>(fv[l]||'').trim()))return setErr('Fill in every field.');if(!dep&&amt>avail)return setErr('You can withdraw up to '+money(avail)+' from your wallet.');setErr('');setBusy(true);const ok=await onSubmit(amt,PM[pm][0]);setBusy(false);if(ok){setA('');setFv({})}};
  return html`<div>
   <p class="text-sm text-[#8b95a5] mb-3">${dep?'Pick a method and send a request. Funds reach your wallet after the team approves it.':html`Wallet balance available: <b class="text-white num">${money(avail)}</b>. Withdrawals need verified KYC and team approval.`}</p>
-  ${dep&&html`<${DepInfo}/>`}
-  <div class="grid gap-2 mb-3">${PM.map(([n,d],i)=>html`<button key=${n} onClick=${()=>{setPm(i);setFv({});setErr('')}} class=${'text-left p-3 rounded-xl border '+(pm===i?'border-[#8b5cf6] bg-[#8b5cf6]/10':'border-[#2a2636]')}><div class="text-sm font-medium">${n}</div><div class="text-xs text-[#8b95a5]">${d}</div></button>`)}</div>
+  ${dep&&html`<${DepInfo} rows=${shown}/>`}
+  <div class="grid gap-2 mb-3">${PM.map(([n,d],i)=>!allow.includes(i)?null:html`<button key=${n} onClick=${()=>{setPm(i);setFv({});setErr('')}} class=${'text-left p-3 rounded-xl border '+(pm===i?'border-[#8b5cf6] bg-[#8b5cf6]/10':'border-[#2a2636]')}><div class="text-sm font-medium">${n}</div><div class="text-xs text-[#8b95a5]">${d}</div></button>`)}</div>
   <div class=${CARD+' p-4'}>
    ${F.map(l=>html`<div key=${l}><label class=${LAB}>${l}</label><input value=${fv[l]||''} onInput=${e=>setFv({...fv,[l]:e.target.value})} class=${IN}/></div>`)}
    <label class=${LAB}>Amount (USD)</label><input type="number" value=${a} onInput=${e=>setA(e.target.value)} placeholder="Minimum 10" class=${IN+' num'}/>
