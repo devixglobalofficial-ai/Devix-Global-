@@ -236,6 +236,10 @@ const mktOpen=(sym,t=new Date())=>{
 };
 const closedMsg=sy=>sy+' market is closed for the weekend. It reopens Monday 03:30 IST.';
 const MT5U=((window.DEVIX_CONFIG||{}).url||'')+'/functions/v1/mt5';
+const PROOF_OK=/^(image\/(jpeg|png|webp)|application\/pdf)$/;
+const proofCheck=f=>!f?'Choose a file first.':!PROOF_OK.test(f.type)?'Use a JPG, PNG, WebP or PDF file.':f.size>3*1024*1024?'File is too large (max 3 MB).':'';
+const proofUp=async f=>{try{const c=DVX.client(),me=DVX.me();if(!c||!me)return{err:'Please log in again.'};const ext=(f.type.split('/')[1]||'bin').replace('jpeg','jpg');const path=me.id+'/'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext;const r=await c.storage.from('proofs').upload(path,f,{contentType:f.type,upsert:false});if(r.error)return{err:r.error.message};return{path}}catch(e){return{err:(e&&e.message)||'Upload failed.'}}};
+const proofAdd=async row=>{try{const r=await DVX.client().from('proofs').insert(row);return r.error?{err:r.error.message}:{ok:true}}catch(e){return{err:(e&&e.message)||'Could not save.'}}};
 const mt5Api=async(path,body)=>{const t=await DVX.token();if(!t)return {err:'Session expired. Please log in again.'};
  try{const r=await fetch(MT5U+'/'+path,{method:'POST',headers:{'content-type':'application/json',apikey:(window.DEVIX_CONFIG||{}).key||'',authorization:'Bearer '+t},body:JSON.stringify(body||{})});
   const j=await r.json().catch(()=>({}));if(!r.ok)return {err:j.error||('Request failed ('+r.status+')')};return j}catch(e){return {err:'Network error. Try again.'}}};
@@ -436,7 +440,7 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
 
 const mkScan=q=>['XAUUSD','BTCUSD'].map(k=>{const m=q[k].mid,up=Math.random()<(m>=q[k].open?.7:.3);return{s:k,up,c:Math.round(55+Math.random()*30),m,sup:[m*.994,m*.986],res:[m*1.006,m*1.014],note:up?'Higher lows are holding above the 20 EMA. Buyers defend the first support.':'Price was rejected near resistance and momentum is fading.'}});
 const PM=[['UPI / Indian Bank','30 min – 24 hr · no fee'],['USDT Crypto','30 min – 24 hr · network fee only']];
-const FD=[['UPI ID or bank account'],['Network (TRC20 or ERC20)','Wallet address']];
+const FD=[['UTR / reference number'],['Transaction hash (TXID)']];
 const FW=[['UPI ID or bank account'],['Network (TRC20 or ERC20)','Wallet address']];
 const SD=['Completed','Processing'],SW=['Completed','Processing'];
 const badge=s=>html`<span class=${'px-2 py-0.5 rounded text-[11px] '+(s==='Completed'||s==='Verified'?'bg-[#2ecc71]/15 text-[#2ecc71]':s==='Rejected'?'bg-[#ff4d4f]/15 text-[#ff4d4f]':s==='Unverified'?'bg-[#2a2636] text-[#8b95a5]':'bg-[#ffb020]/15 text-[#ffb020]')}>${s}</span>`;
@@ -447,7 +451,7 @@ function Home({S,acc,kyc,setKyc,tab:t,setTab,onTrade,onDeposit,onWithdraw,embed}
  const [cs,setCs]=useState('XAUUSD'),[cb,setCb]=useState(''),[cr,setCr]=useState('1'),[cp,setCp]=useState('20'),[pl,setPl]=useState('1'),[pp2,setPp2]=useState('10'),[busy,setBusy]=useState(false),[sc,setSc]=useState(()=>mkScan(S.q));
  const [pm,setPm]=useState(0),[a,setA]=useState(''),[fv,setFv]=useState({}),[err,setErr]=useState('');
  const [tf,setTf]=useState('All'),[sf,setSf]=useState('All'),[rf,setRf]=useState('All'),[yf,setYf]=useState('All');
- const [files,setFiles]=useState({}),[pd,setPd]=useState({}),[doc,setDoc]=useState('PAN card');
+ const [files,setFiles]=useState({}),[pd,setPd]=useState({}),[doc,setDoc]=useState('PAN card'),[kb,setKb]=useState(''),[kerr,setKerr]=useState('');
  const avail=Math.max(0,Math.min(S.bal,acc.free)),amt=parseFloat(a)||0;
  const inp='w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5';
  const card='bg-[#121019] border border-[#2a2636] rounded-xl p-5';
@@ -466,10 +470,15 @@ function Home({S,acc,kyc,setKyc,tab:t,setTab,onTrade,onDeposit,onWithdraw,embed}
    ${err&&html`<p class="text-sm text-[#ff7a7c] mb-3">${err}</p>`}
    <button onClick=${()=>{if(amt<10)return setErr('Enter at least $10.');if(!F.every(l=>(fv[l]||'').trim()))return setErr('Fill in every field.');if(!dep&&amt>avail)return setErr('You can withdraw up to '+money(avail)+' right now.');setErr('');(dep?onDeposit:onWithdraw)(amt,PM[pm][0],(dep?SD:SW)[pm]);setA('');setFv({});setHv('Transactions');setTab('hist')}} class="w-full py-3 rounded-lg bg-[#d4af37] text-black font-semibold">${dep?'Deposit':'Request payout'} ${amt>0?money(amt):''}</button>
   </div>`};
- const up=(i)=>html`<label class="block border-2 border-dashed border-[#332e42] rounded-lg p-5 text-center text-sm text-[#8b95a5] cursor-pointer hover:border-[#8b5cf6]/60 mb-3"><input type="file" class="hidden" onChange=${e=>setFiles({...files,[i]:e.target.files[0]&&e.target.files[0].name})}/>${files[i]?html`<span class="text-white">${files[i]}</span>`:'Click to choose a file to upload'}</label>`;
+ const up=(i)=>html`<label class="block border-2 border-dashed border-[#332e42] rounded-lg p-5 text-center text-sm text-[#8b95a5] cursor-pointer hover:border-[#8b5cf6]/60 mb-3"><input type="file" class="hidden" accept="image/jpeg,image/png,image/webp,application/pdf" onChange=${e=>setFiles({...files,[i]:e.target.files[0]||null})}/>${files[i]?html`<span class="text-white">${files[i].name}</span>`:'Tap to choose a file (JPG, PNG or PDF, max 3 MB)'}</label>`;
  const steps=[['Personal details','Your legal name, date of birth and country'],['ID verification','PAN card or passport'],['Proof of address','Utility bill or bank statement from the last 3 months']];
  const ready=[pd.n&&pd.d&&pd.c,files[1]&&(doc==='Passport'||(pd.pan||'').length===10),files[2]];
- const sendK=i=>{setKyc(k=>k.map((v,j)=>j===i?1:v));DVX.submitKyc(i)};
+ const sendK=async i=>{setKerr('');let path=null,name=null;
+  if(i>0){const f=files[i],e=proofCheck(f);if(e)return setKerr(e);setKb(String(i));const u=await proofUp(f);if(u.err){setKb('');return setKerr(u.err)}path=u.path;name=f.name}
+  const meta=i===0?{name:pd.n,dob:pd.d,country:pd.c}:i===1?{doc,pan:doc==='PAN card'?(pd.pan||''):''}:{};
+  const r=await proofAdd({kind:'kyc',ref:String(i),path,name,meta});
+  if(r.err){setKb('');return setKerr(r.err)}
+  setKb('');setKyc(k=>k.map((v,j)=>j===i?1:v));DVX.submitKyc(i)};
  const th='text-left font-normal text-[#6d7685] px-3 py-2 whitespace-nowrap',td='px-3 py-2 whitespace-nowrap num';
  const txs=S.tx.filter(x=>(tf==='All'||x.type===tf)&&(sf==='All'||x.status===sf));
  const ords=S.hist.filter(p=>(rf==='All'||(rf==='Profit'?p.pnl>=0:p.pnl<0))&&(yf==='All'||p.sym===yf));
@@ -507,7 +516,7 @@ function Home({S,acc,kyc,setKyc,tab:t,setTab,onTrade,onDeposit,onWithdraw,embed}
    <div class=${card+' !p-0 overflow-x-auto text-xs'}>${txs.length?html`<table class="w-full"><thead><tr><th class=${th}>Date</th><th class=${th}>ID</th><th class=${th}>Type</th><th class=${th}>Method</th><th class=${th}>Amount</th><th class=${th}>Status</th></tr></thead><tbody>${txs.map(x=>html`<tr key=${x.id} class="border-t border-[#1a1824]"><td class=${td}>${x.time}</td><td class=${td}>${x.ref}</td><td class=${td}>${x.type}</td><td class=${td}>${x.method}</td><td class=${td+' font-semibold '+cls(x.amt)}>${x.amt>=0?'+':''}${money(x.amt)}</td><td class=${td}>${badge(x.status)}</td></tr>`)}</tbody></table>`:empty('No transactions match these filters.')}</div>`}
   ${t==='hist'&&hv==='Orders'&&html`<h1 class="text-xl font-semibold mb-2">Order and transaction history</h1><div class="mb-3">${Pills(['Transactions','Orders'],hv,setHv)}</div><div class="flex flex-wrap gap-4 mb-3">${Pills(['All','Profit','Loss'],rf,setRf)}${Pills(['All',...SYMS.map(x=>x.s)],yf,setYf)}</div>
    <div class=${card+' !p-0 overflow-x-auto text-xs'}>${ords.length?html`<table class="w-full"><thead><tr><th class=${th}>Closed</th><th class=${th}>Order ID</th><th class=${th}>Symbol</th><th class=${th}>Type</th><th class=${th}>Lots</th><th class=${th}>Entry</th><th class=${th}>Exit</th><th class=${th}>Closed by</th><th class=${th}>P/L</th></tr></thead><tbody>${ords.map(p=>html`<tr key=${p.id} class="border-t border-[#1a1824]"><td class=${td}>${p.closed}</td><td class=${td}>#${p.id.slice(-6).toUpperCase()}</td><td class=${td}>${p.sym}</td><td class=${td}>${p.side==='buy'?'Buy':'Sell'}</td><td class=${td}>${p.lots.toFixed(2)}</td><td class=${td}>${p.entry.toFixed(M[p.sym].d)}</td><td class=${td}>${p.exit.toFixed(M[p.sym].d)}</td><td class=${td}>${p.why}</td><td class=${td+' font-semibold '+cls(p.pnl)}>${p.pnl>=0?'+':''}${money(p.pnl)}</td></tr>`)}</tbody></table>`:empty(S.hist.length?'No orders match these filters.':'No closed trades yet. Open the terminal, place a trade and close it.')}</div>`}
-  ${t==='kyc'&&html`<div class="flex items-center gap-3 mb-1"><h1 class="text-xl font-semibold">KYC verification</h1>${badge(kst)}</div><p class="text-sm text-[#8b95a5] mb-4">Complete the three steps in order. Files stay in your browser, nothing is uploaded.</p>
+  ${t==='kyc'&&html`<div class="flex items-center gap-3 mb-1"><h1 class="text-xl font-semibold">KYC verification</h1>${badge(kst)}</div><p class="text-sm text-[#8b95a5] mb-4">Complete the three steps in order. Your documents are uploaded privately and only the Devix team can open them for verification.</p>
    <div class="flex items-center mb-5">${steps.map((s,i)=>html`<div key=${i} class="flex items-center flex-1 last:flex-none"><div class=${'w-8 h-8 rounded-full grid place-items-center text-sm font-semibold '+(kyc[i]===2?'bg-[#2ecc71] text-black':kyc[i]===1?'bg-[#ffb020] text-black':'bg-[#2a2636] text-[#aab3c0]')}>${kyc[i]===2?'✓':i+1}</div>${i<2&&html`<div class=${'flex-1 h-0.5 mx-2 '+(kyc[i]===2?'bg-[#2ecc71]':'bg-[#2a2636]')}></div>`}</div>`)}</div>
    <div class="space-y-3">${steps.map(([ti,ds],i)=>{const on=i===0||kyc[i-1]===2,st=kyc[i];return html`<div key=${i} class=${card+(on?'':' opacity-50')}>
     <div class="flex items-center gap-3"><div class="flex-1"><div class="font-medium">${i+1}. ${ti}</div><div class="text-xs text-[#8b95a5]">${ds}</div></div>${badge(st===2?'Verified':st===1?'Under review':on?'Pending':'Locked')}</div>
@@ -516,7 +525,7 @@ function Home({S,acc,kyc,setKyc,tab:t,setTab,onTrade,onDeposit,onWithdraw,embed}
      ${i===1&&html`<div class="flex gap-2 mb-3">${['PAN card','Passport'].map(x=>html`<button key=${x} onClick=${()=>setDoc(x)} class=${'px-4 py-1.5 rounded-lg text-sm border '+(doc===x?'border-[#8b5cf6] text-[#b79cff]':'border-[#2a2636] text-[#aab3c0]')}>${x}</button>`)}</div>
       ${doc==='PAN card'&&html`<input value=${pd.pan||''} maxLength=10 onChange=${e=>setPd({...pd,pan:e.target.value.toUpperCase()})} placeholder="PAN number (ABCDE1234F)" class=${inp+' num'}/>`}${up(1)}`}
      ${i===2&&up(2)}
-     <button disabled=${!ready[i]} onClick=${()=>sendK(i)} class="px-5 py-2 rounded-lg bg-[#d4af37] text-black text-sm font-semibold disabled:opacity-40">Submit for review</button></div>`}</div>`})}</div>`}
+     <button disabled=${!ready[i]||kb!==''} onClick=${()=>sendK(i)} class="px-5 py-2 rounded-lg bg-[#d4af37] text-black text-sm font-semibold disabled:opacity-40">${kb===String(i)?'Uploading...':'Submit for review'}</button>${kerr&&html`<p class="text-sm text-[#ff7a7c] mt-2">${kerr}</p>`}</div>`}</div>`})}</div>`}
   </div></div></div>`;
 }
 
@@ -649,16 +658,23 @@ function PayForm({dep,avail,onSubmit}){
  useEffect(()=>{if(!dep)return;let on=true;(async()=>{try{const c=window.DVX&&DVX.client&&DVX.client();if(!c)return;const r=await c.from('deposit_methods').select('id,kind,network,address,note,qr_data,details').eq('active',true).order('updated_at',{ascending:false});if(on&&!r.error)setRows(r.data||[])}catch(e){}})();return()=>{on=false}},[dep]);
  const allow=(dep&&rows&&rows.length)?[0,1].filter(i=>i===0?rows.some(m=>m.kind==='bank'):rows.some(m=>m.kind!=='bank')):[0,1];
  const shown=dep&&rows&&rows.length?rows.filter(m=>m.kind==='bank'?allow.includes(0):allow.includes(1)):[];
- const [pm,setPm]=useState(0),[a,setA]=useState(''),[fv,setFv]=useState({}),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+ const [pm,setPm]=useState(0),[a,setA]=useState(''),[fv,setFv]=useState({}),[err,setErr]=useState(''),[busy,setBusy]=useState(false),[slip,setSlip]=useState(null);
  useEffect(()=>{if(!allow.includes(pm))setPm(allow[0]||0)},[allow.join()]);
  const F=(dep?FD:FW)[pm],amt=parseFloat(a)||0;
- const go=async()=>{if(amt<10)return setErr('Enter at least $10.');if(!F.every(l=>(fv[l]||'').trim()))return setErr('Fill in every field.');if(!dep&&amt>avail)return setErr('You can withdraw up to '+money(avail)+' from your wallet.');setErr('');setBusy(true);const ok=await onSubmit(amt,PM[pm][0]);setBusy(false);if(ok){setA('');setFv({})}};
+ const go=async()=>{if(amt<10)return setErr('Enter at least $10.');if(!F.every(l=>(fv[l]||'').trim()))return setErr('Fill in every field.');if(!dep&&amt>avail)return setErr('You can withdraw up to '+money(avail)+' from your wallet.');
+  if(dep){const e=proofCheck(slip);if(e)return setErr('Attach your payment slip. '+e)}
+  setErr('');setBusy(true);let up=null;
+  if(dep){up=await proofUp(slip);if(up.err){setBusy(false);return setErr(up.err)}}
+  const ok=await onSubmit(amt,PM[pm][0]);
+  if(ok&&dep){const me=DVX.me(),t=me&&DVX.txOf(me.id).find(x=>x.type==='Deposit');const r=await proofAdd({kind:'deposit',ref:t?String(t.id):'',path:up.path,name:slip.name,utr:(fv[F[0]]||'').trim(),meta:{method:PM[pm][0],ref2:(fv[F[1]]||'').trim()}});if(r.err)setErr('Request sent, but the slip could not be saved: '+r.err)}
+  setBusy(false);if(ok){setA('');setFv({});setSlip(null)}};
  return html`<div>
   <p class="text-sm text-[#8b95a5] mb-3">${dep?'Pick a method and send a request. Funds reach your wallet after the team approves it.':html`Wallet balance available: <b class="text-white num">${money(avail)}</b>. Withdrawals need verified KYC and team approval.`}</p>
   ${dep&&html`<${DepInfo} rows=${shown}/>`}
   <div class="grid gap-2 mb-3">${PM.map(([n,d],i)=>!allow.includes(i)?null:html`<button key=${n} onClick=${()=>{setPm(i);setFv({});setErr('')}} class=${'text-left p-3 rounded-xl border '+(pm===i?'border-[#8b5cf6] bg-[#8b5cf6]/10':'border-[#2a2636]')}><div class="text-sm font-medium">${n}</div><div class="text-xs text-[#8b95a5]">${d}</div></button>`)}</div>
   <div class=${CARD+' p-4'}>
    ${F.map(l=>html`<div key=${l}><label class=${LAB}>${l}</label><input value=${fv[l]||''} onInput=${e=>setFv({...fv,[l]:e.target.value})} class=${IN}/></div>`)}
+   ${dep&&html`<div><label class=${LAB}>Payment slip / screenshot (JPG, PNG or PDF, max 3 MB)</label><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange=${e=>setSlip(e.target.files&&e.target.files[0]||null)} class="block w-full text-xs mt-1 mb-3"/>${slip&&html`<div class="text-xs text-[#8b95a5] mb-3">${slip.name}</div>`}</div>`}
    <label class=${LAB}>Amount (USD)</label><input type="number" value=${a} onInput=${e=>setA(e.target.value)} placeholder="Minimum 10" class=${IN+' num'}/>
    ${!dep&&html`<button onClick=${()=>setA(String(Math.floor(avail*100)/100))} class="text-xs text-[#b79cff] mb-3">Withdraw maximum</button>`}
    ${ErrP(err)}<button disabled=${busy} onClick=${go} class=${PBTN}>${busy?'Sending…':(dep?'Request deposit ':'Request payout ')+(amt>0?money(amt):'')}</button></div></div>`;
