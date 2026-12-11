@@ -267,13 +267,14 @@ const HOSTS=['https://api.binance.com','https://data-api.binance.vision','https:
 const WSS=['wss://stream.binance.com:9443','wss://data-stream.binance.vision','wss://stream.binance.com:443'];
 let HI=0;
 const bfetch=(path,n)=>{n=n||0;return fetch(HOSTS[(HI+n)%HOSTS.length]+path).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HI=(HI+n)%HOSTS.length;return j}).catch(e=>{if(n<HOSTS.length-1)return bfetch(path,n+1);throw e})};
-let PXERR='';let RELAYT=0;const PXT={},BASIS={},PXPAIR={XAUUSD:1,EURUSD:1,BTCUSD:1};
+let PXERR='';let RELAYT=0;const RAW={},ANC={},RP={},PXT={},BASIS={},PXPAIR={XAUUSD:1,EURUSD:1,BTCUSD:1};
 function startFeed(){
  const back=Object.fromEntries(Object.entries(FEED).map(([k,v])=>[v,k]));let ws,retry=0,wi=0;
  const CFG=window.DEVIX_CONFIG||{},PX=CFG.url?CFG.url+'/functions/v1/prices':null;let pxFail=0,pxNext=0;
  const fresh=k=>PXT[k]&&Date.now()-PXT[k]<10000;
  /* Binance ticks: when the licensed price proxy is live for gold/EUR, use Binance only to learn the offset */
- const set=(k,v,own)=>{if(!(k&&v>0))return;if(!own&&PXPAIR[k]&&fresh(k)){const first=BASIS[k]===undefined;BASIS[k]=LIVE[k]-v;if(first){Object.keys(HLOAD).filter(x=>x.indexOf(k)===0).forEach(x=>{delete HLOAD[x];delete CD[x]});window.dispatchEvent(new Event('dvx-basis'))}return}LIVE[k]=v;LIVE_T[k]=Date.now();if(own)PXT[k]=Date.now()};
+ const basisFirst=k=>{Object.keys(HLOAD).filter(x=>x.indexOf(k)===0).forEach(x=>{delete HLOAD[x];delete CD[x]});window.dispatchEvent(new Event('dvx-basis'))};
+ const set=(k,v,own)=>{if(!(k&&v>0))return;if(!own)RAW[k]=v;if(!own&&PXPAIR[k]&&fresh(k)){const first=BASIS[k]===undefined;BASIS[k]=LIVE[k]-v;if(first)basisFirst(k);return}if(!own&&ANC[k]&&BASIS[k]!==undefined&&Date.now()-ANC[k]<1200000)v+=BASIS[k];LIVE[k]=v;LIVE_T[k]=Date.now();if(own)PXT[k]=Date.now()};
  const open=()=>{try{ws=new WebSocket(WSS[wi%WSS.length]+'/stream?streams='+Object.values(FEED).map(v=>v.toLowerCase()+'@bookTicker').join('/'))}catch(e){wi++;return setTimeout(open,3000)}
   ws.onopen=()=>{retry=0};
   ws.onmessage=e=>{try{const d=JSON.parse(e.data).data;set(back[d.s],(parseFloat(d.b)+parseFloat(d.a))/2)}catch(_){}};
@@ -287,7 +288,11 @@ function startFeed(){
  /* price relay: our server holds ONE provider connection and broadcasts to every logged-in terminal (Supabase Realtime) */
  const relayStart=()=>{try{const c=window.DVX&&DVX.client&&DVX.client();if(!c)return;
   c.channel('prices',{config:{private:true}}).on('broadcast',{event:'tick'},m=>{const p=m&&m.payload;if(!p)return;
-   let any=false;['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(p[k]>0){set(k,p[k],true);any=true}});if(any)RELAYT=Date.now()}).subscribe()}catch(e){}};
+   const ag=p.ages||{};let any=false;
+   ['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(!(p[k]>0))return;any=true;
+    if((ag[k]||0)<=15000){set(k,p[k],true);ANC[k]=0;return}              /* fresh stream: use the price as is */
+    if(RAW[k]>0&&RP[k]!==p[k]){const first=BASIS[k]===undefined;RP[k]=p[k];BASIS[k]=p[k]-RAW[k];ANC[k]=Date.now();if(first)basisFirst(k);set(k,RAW[k],false)}  /* slow feed (free plan): new anchor, Binance keeps it moving */
+   });if(any)RELAYT=Date.now()}).subscribe()}catch(e){}};
  Promise.resolve(window.DVX&&DVX.ready).then(()=>{if(window.DVX&&DVX.me&&DVX.me())relayStart()}).catch(()=>{});
  const pxPoll=()=>{if(!PX||document.hidden||Date.now()<pxNext||Date.now()-RELAYT<10000)return;
   fetch(PX,{headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key}}).then(x=>{if(!x.ok){PXERR=String(x.status);throw 0}return x.json()}).then(j=>{pxFail=0;PXERR='';['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(j[k]>0)set(k,j[k],true)})}).catch(()=>{if(!PXERR)PXERR='net';if(++pxFail>=3){pxFail=0;pxNext=Date.now()+60000}})};
@@ -907,7 +912,7 @@ function App(){
     <div class="px-3 py-2 text-xs text-[#8b95a5] hidden lg:flex justify-between"><span>Market watchlist</span><span>Bid / Ask</span></div>
     ${SYMS.map(x=>{const b=bidAsk(S.q,x.s);const ch=(S.q[x.s].mid/S.q[x.s].open-1)*100;
      return html`<button key=${x.s} onClick=${()=>{setSym(x.s);setMtab('chart')}} class=${'shrink-0 w-full text-left px-3 py-3 lg:py-2.5 border-b border-[#1a1824] lg:border-b-0 lg:border-l-2 '+(sym===x.s?'bg-[#171520] border-[#8b5cf6]':'border-transparent hover:bg-[#171520]')}>
-      <div class="flex justify-between"><span class="font-medium text-sm">${x.s}<span class=${'ml-1.5 text-[9px] '+(S.q[x.s].live?'text-[#2ecc71]':'text-[#6d7685]')}>${S.q[x.s].live?(RELAYT&&Date.now()-RELAYT<10000&&PXT[x.s]&&Date.now()-PXT[x.s]<10000?'● RELAY':PXT[x.s]&&Date.now()-PXT[x.s]<10000?'● PRO':'● LIVE'):'SIM'}${PXERR&&PXPAIR[x.s]&&!(PXT[x.s]&&Date.now()-PXT[x.s]<10000)?html`<span class="text-[#ff7a7c]"> px:${PXERR}</span>`:''}</span></span><span class=${'text-xs num '+cls(ch)}>${ch>=0?'+':''}${ch.toFixed(3)}%</span></div>
+      <div class="flex justify-between"><span class="font-medium text-sm">${x.s}<span class=${'ml-1.5 text-[9px] '+(S.q[x.s].live?'text-[#2ecc71]':'text-[#6d7685]')}>${S.q[x.s].live?(RELAYT&&Date.now()-RELAYT<10000&&((PXT[x.s]&&Date.now()-PXT[x.s]<10000)||(ANC[x.s]&&Date.now()-ANC[x.s]<1200000))?'● RELAY':PXT[x.s]&&Date.now()-PXT[x.s]<10000?'● PRO':'● LIVE'):'SIM'}${PXERR&&PXPAIR[x.s]&&!(PXT[x.s]&&Date.now()-PXT[x.s]<10000)?html`<span class="text-[#ff7a7c]"> px:${PXERR}</span>`:''}</span></span><span class=${'text-xs num '+cls(ch)}>${ch>=0?'+':''}${ch.toFixed(3)}%</span></div>
       <div class="flex justify-between text-xs num mt-1"><span class="text-[#ff7a7c]">${b.bid.toFixed(x.d)}</span><span class="text-[#6d7685]">${(x.spr*(x.d===5?10000:x.d===1?1:x.d===2&&x.s==='XAUUSD'?10:1)).toFixed(x.d===5?1:x.d===1?1:0)} pip</span><span class="text-[#5aa2ff]">${b.ask.toFixed(x.d)}</span></div>
       <div class="text-[10px] text-[#6d7685] hidden lg:block">${x.n}</div></button>`})}
    </aside>
