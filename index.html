@@ -345,7 +345,7 @@ $('form').addEventListener('submit',async e=>{e.preventDefault();$('err').classL
   else if(mode==='signup'){const v=signupCheck();if(v){showErr(v);$('sub').disabled=false;return}
    r=await DVX.register($('fName').value.trim()+' '+$('fLast').value.trim(),$('fEmail').value,$('fPass').value,{phone:'+91'+$('fPhone').value.trim(),referral:$('fRef').value.trim()||null})}
   else r=await DVX.login($('fEmail').value,$('fPass').value);
- }catch(x){r={err:'Something went wrong. Check your connection and try again.'}}
+ }catch(x){console.error(x);r={err:'Could not reach the server ('+String((x&&x.message)||x).slice(0,80)+'). Check your connection and try again.'}}
  $('sub').disabled=false;
  if(r.mfa){mfaFactor=r.factorId;document.querySelectorAll('#form > label, #form > input, #form > div:not(#mfaWrap), #form .sOnly').forEach(x=>x.classList.add('hidden'));$('mfaWrap').classList.remove('hidden');$('fCode').value='';$('fCode').focus();$('sub').textContent='Verify';return}
  if(r.err){
