@@ -183,7 +183,7 @@ window.DEVIX_CONFIG={
    setInterval(()=>{if(C.me&&!busy)load().catch(()=>{})},2500);
   }catch(e){D.error='connect'}
  })();
- window.DVX=D;
+ D.client=()=>sb;window.DVX=D;
 })();
 
 </script>
@@ -234,6 +234,38 @@ function Gate({done}){
 /* Testing: set to true before launch (and run admin-2fa-on.sql) */
 const ADMIN_2FA=false;
 function Root(){const [,t]=useState(0);return (!ADMIN_2FA||DVX.aal()==='aal2')?html`<${App}/>`:html`<${Gate} done=${()=>t(n=>n+1)}/>`}
+
+function DepQR({flash}){
+ const [rows,setRows]=useState(null),[net,setNet]=useState(''),[addr,setAddr]=useState(''),[note,setNote]=useState(''),[img,setImg]=useState(''),[eid,setEid]=useState(null),[busy,setBusy]=useState(false);
+ const c=()=>window.DVX&&DVX.client&&DVX.client();
+ const load=async()=>{const s=c();if(!s)return setRows([]);const r=await s.from('deposit_methods').select('*').order('updated_at',{ascending:false});if(r.error){flash('Run deposit-qr-setup.sql first ('+r.error.message+')');return setRows([])}setRows(r.data||[])};
+ useEffect(()=>{load()},[]);
+ const pick=f=>{if(!f)return;if(!/^image\//.test(f.type))return flash('Choose an image file.');const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{const m=480,k=Math.min(1,m/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.drawImage(im,0,0,cv.width,cv.height);setImg(cv.toDataURL('image/jpeg',.85))};im.onerror=()=>flash('Could not read that image.');im.src=rd.result};rd.readAsDataURL(f)};
+ const reset=()=>{setEid(null);setNet('');setAddr('');setNote('');setImg('')};
+ const save=async()=>{const s=c();if(!s)return flash('Not connected.');if(!net.trim()||!addr.trim())return flash('Enter the network name and the address.');setBusy(true);
+  const row={network:net.trim(),address:addr.trim(),note:note.trim(),qr_data:img||null,active:true,updated_at:new Date().toISOString()};
+  const r=eid?await s.from('deposit_methods').update(row).eq('id',eid):await s.from('deposit_methods').insert(row);setBusy(false);
+  if(r.error)return flash(r.error.message);flash('Saved. Users see it on the Deposit page.');reset();load()};
+ const toggle=async m=>{const r=await c().from('deposit_methods').update({active:!m.active,updated_at:new Date().toISOString()}).eq('id',m.id);if(r.error)return flash(r.error.message);load()};
+ const edit=m=>{setEid(m.id);setNet(m.network);setAddr(m.address);setNote(m.note||'');setImg(m.qr_data||'');window.scrollTo(0,0)};
+ const inp='w-full mt-1 mb-3 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2.5 text-sm';
+ return html`<div><h1 class="text-xl font-semibold mb-1">Deposit QR</h1>
+  <p class="text-sm text-[#8b95a5] mb-4">Upload the QR code and address you want users to pay into. They see it on the Deposit page. Only send-to addresses that you control. Double-check the address, because users will send real money to it.</p>
+  <div class="rounded-xl bg-[#121019] border border-[#2a2636] p-4 mb-5 max-w-xl">
+   <div class="text-sm font-medium mb-2">${eid?'Edit method':'Add a deposit method'}</div>
+   <label class="text-xs text-[#8b95a5]">Network / coin (example: USDT TRC20, Robinhood Chain)</label><input value=${net} onInput=${e=>setNet(e.target.value)} class=${inp}/>
+   <label class="text-xs text-[#8b95a5]">Wallet address</label><input value=${addr} onInput=${e=>setAddr(e.target.value)} class=${inp+' num'}/>
+   <label class="text-xs text-[#8b95a5]">Note for users (optional)</label><input value=${note} onInput=${e=>setNote(e.target.value)} placeholder="Send only this network. Minimum 10 USD." class=${inp}/>
+   <label class="text-xs text-[#8b95a5]">QR image</label><input type="file" accept="image/*" onChange=${e=>pick(e.target.files&&e.target.files[0])} class="block w-full text-xs mt-1 mb-3"/>
+   ${img&&html`<div class="mb-3"><img src=${img} class="w-40 h-40 object-contain rounded bg-white"/><button onClick=${()=>setImg('')} class="text-xs text-[#ff7a7c] mt-1">Remove image</button></div>`}
+   <div class="flex gap-2"><button disabled=${busy} onClick=${save} class="px-4 py-2 rounded-lg bg-[#d4af37] text-black text-sm font-semibold disabled:opacity-50">${busy?'Saving...':'Save'}</button>${eid&&html`<button onClick=${reset} class="px-4 py-2 rounded-lg border border-[#2a2636] text-sm">Cancel</button>`}</div>
+  </div>
+  <div class="grid gap-3 max-w-xl">${rows===null?html`<div class="text-sm text-[#6d7685]">Loading...</div>`:rows.length?rows.map(m=>html`<div key=${m.id} class="rounded-xl bg-[#121019] border border-[#2a2636] p-3 flex gap-3 items-start">
+    ${m.qr_data?html`<img src=${m.qr_data} class="w-20 h-20 object-contain rounded bg-white shrink-0"/>`:html`<div class="w-20 h-20 rounded bg-[#09090d] grid place-items-center text-[10px] text-[#6d7685] shrink-0">No QR</div>`}
+    <div class="min-w-0 flex-1"><div class="text-sm font-medium">${m.network} <span class=${'ml-1 text-[11px] '+(m.active?'text-[#2ecc71]':'text-[#8b95a5]')}>${m.active?'Visible to users':'Hidden'}</span></div>
+     <div class="text-xs num break-all text-[#aab3c0] mt-1">${m.address}</div>
+     <div class="flex gap-2 mt-2"><button onClick=${()=>edit(m)} class="px-3 py-1 rounded text-xs bg-[#2a2636]">Edit</button><button onClick=${()=>toggle(m)} class="px-3 py-1 rounded text-xs bg-[#2a2636]">${m.active?'Hide':'Show'}</button></div></div></div>`):html`<div class="text-sm text-[#6d7685]">No deposit method yet.</div>`}</div></div>`;
+}
 function App(){
  const [tab,setTab]=useState('over'),[,tick]=useState(0),[sel,setSel]=useState(null),[q,setQ]=useState(''),[toast,setToast]=useState('');
  useEffect(()=>{const id=setInterval(()=>tick(t=>t+1),2000);const on=()=>tick(t=>t+1);window.addEventListener('storage',on);return()=>{clearInterval(id);window.removeEventListener('storage',on)}},[]);
@@ -256,7 +288,7 @@ function App(){
  const Empty=t=>html`<div class="p-8 text-center text-sm text-[#6d7685]">${t}</div>`;
  const Tbl=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
- const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['audit','Audit log']];
+ const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit QR'],['audit','Audit log']];
  const total=users.reduce((a,u)=>a+(u.funded||0),0)+accts.filter(a=>a.kind==='real'&&!a.archived).reduce((x,a)=>x+a.bal,0);
  const fl=users.filter(u=>!q||(u.name+u.email+u.acct).toLowerCase().includes(q.toLowerCase()));
  const su=sel&&users.find(u=>u.id===sel);
@@ -301,6 +333,7 @@ function App(){
      ${kycQ.length?Tbl(['User','Email','Step','Status',''],kycQ.map(({u,i})=>html`<tr key=${u.id+i} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${u.name}</td><td class=${td}>${u.email}</td><td class=${td}>${STEPS[i]}</td><td class=${td}>${chip('Under review')}</td><td class=${td+' space-x-2'}>${B('Approve',()=>setK(u,i,2),'g')}${B('Reject',()=>setK(u,i,0),'r')}</td></tr>`)):Empty('Nothing waiting for review.')}
      <p class="text-xs text-[#6d7685] mt-3">This demo stores only the status of each step. The uploaded files and ID numbers stay in the user's browser and are not shown here.</p></div>`}
 
+    ${tab==='dqr'&&html`<${DepQR} flash=${flash}/>`}
     ${tab==='audit'&&html`<div><h1 class="text-xl font-semibold mb-1">Audit log</h1><p class="text-sm text-[#8b95a5] mb-4">Every admin action on money, KYC and user locks is recorded here and cannot be edited from this page.</p>
      ${audit.length?Tbl(['Time','Admin','Action','Target','Details'],audit.map(a=>html`<tr key=${a.id} class="border-t border-[#1a1824]"><td class=${td}>${a.time}</td><td class=${td}>${a.admin}</td><td class=${td+' font-medium'}>${a.action.replace(/_/g,' ')}</td><td class=${td}>${a.target}</td><td class=${td+' text-[#8b95a5]'}>${Object.entries(a.detail||{}).map(([k,v])=>k+': '+(k==='user'?(uOf(v).name||v):v)).join(', ')}</td></tr>`)):Empty('No admin actions recorded yet.')}</div>`}
     ${tab==='trades'&&html`<div><h1 class="text-xl font-semibold mb-1">Trades</h1><p class="text-sm text-[#8b95a5] mb-4">Saved every few seconds from each user's open terminal. These are the client's own reported trades, so treat large profits with care before approving a withdrawal.</p>
