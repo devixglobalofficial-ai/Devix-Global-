@@ -630,12 +630,27 @@ function Logins({onClose}){
   ${ev.length?ev.map(e=>html`<div key=${e.id} class=${CARD+' p-4 mb-2'}><div class="flex items-center gap-2 flex-wrap"><span class="font-medium text-sm">${e.device}</span>${badge(e.ended?'Ended':'Active')}</div><div class="text-xs text-[#6d7685] mt-1">${e.time}</div></div>`):html`<p class="text-sm text-[#8b95a5]">No logins recorded yet.</p>`}<//>`;
 }
 
+
+function DepInfo(){
+ const [rows,setRows]=useState([]),[cp,setCp]=useState('');
+ useEffect(()=>{let on=true;(async()=>{try{const c=window.DVX&&DVX.client&&DVX.client();if(!c)return;const r=await c.from('deposit_methods').select('id,network,address,note,qr_data').eq('active',true).order('updated_at',{ascending:false});if(on&&!r.error)setRows(r.data||[])}catch(e){}})();return()=>{on=false}},[]);
+ if(!rows.length)return null;
+ const copy=async a=>{try{await navigator.clipboard.writeText(a)}catch(e){const t=document.createElement('textarea');t.value=a;document.body.appendChild(t);t.select();try{document.execCommand('copy')}catch(_){}t.remove()}setCp(a);setTimeout(()=>setCp(''),1600)};
+ return html`<div class="mb-4"><div class="text-xs text-[#8b95a5] mb-2">Pay into one of these, then send the request below with the amount.</div>
+  ${rows.map(m=>html`<div key=${m.id} class=${CARD+' p-4 mb-2'}><div class="text-sm font-medium mb-2">${m.network}</div>
+   ${m.qr_data&&html`<img src=${m.qr_data} alt="QR code" class="w-44 h-44 object-contain rounded-lg bg-white mx-auto mb-3"/>`}
+   <div class="text-xs num break-all text-[#c9d1dc] mb-2">${m.address}</div>
+   <button onClick=${()=>copy(m.address)} class="px-3 py-1.5 rounded-lg bg-[#241a45] text-xs text-[#b79cff]">${cp===m.address?'Copied':'Copy address'}</button>
+   <div class="text-xs text-[#ffb020] mt-2">Send only on the ${m.network} network. Other assets are lost.</div>
+   ${m.note&&html`<div class="text-xs text-[#8b95a5] mt-1">${m.note}</div>`}</div>`)}</div>`;
+}
 function PayForm({dep,avail,onSubmit}){
  const [pm,setPm]=useState(0),[a,setA]=useState(''),[fv,setFv]=useState({}),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
  const F=(dep?FD:FW)[pm],amt=parseFloat(a)||0;
  const go=async()=>{if(amt<10)return setErr('Enter at least $10.');if(!F.every(l=>(fv[l]||'').trim()))return setErr('Fill in every field.');if(!dep&&amt>avail)return setErr('You can withdraw up to '+money(avail)+' from your wallet.');setErr('');setBusy(true);const ok=await onSubmit(amt,PM[pm][0]);setBusy(false);if(ok){setA('');setFv({})}};
  return html`<div>
   <p class="text-sm text-[#8b95a5] mb-3">${dep?'Pick a method and send a request. Funds reach your wallet after the team approves it.':html`Wallet balance available: <b class="text-white num">${money(avail)}</b>. Withdrawals need verified KYC and team approval.`}</p>
+  ${dep&&html`<${DepInfo}/>`}
   <div class="grid gap-2 mb-3">${PM.map(([n,d],i)=>html`<button key=${n} onClick=${()=>{setPm(i);setFv({});setErr('')}} class=${'text-left p-3 rounded-xl border '+(pm===i?'border-[#8b5cf6] bg-[#8b5cf6]/10':'border-[#2a2636]')}><div class="text-sm font-medium">${n}</div><div class="text-xs text-[#8b95a5]">${d}</div></button>`)}</div>
   <div class=${CARD+' p-4'}>
    ${F.map(l=>html`<div key=${l}><label class=${LAB}>${l}</label><input value=${fv[l]||''} onInput=${e=>setFv({...fv,[l]:e.target.value})} class=${IN}/></div>`)}
