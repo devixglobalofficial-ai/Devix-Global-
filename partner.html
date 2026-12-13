@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Partner Program - Devix Capital</title>
+<meta name="description" content="Invite traders to Devix Capital and earn commission per lot. Higher level with more active clients.">
+<style>
+:root{--bg:#09090d;--card:#121019;--bd:#221f2e;--tx:#e8ebf0;--mu:#8b95a5;--gold:#d4af37;--pu:#a78bfa;--gr:#2ecc71}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--pu)}.w{max-width:860px;margin:0 auto;padding:0 16px}
+header{border-bottom:1px solid #1a1824;background:#0e0d14}header .w{display:flex;justify-content:space-between;align-items:center;height:56px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--tx);text-decoration:none}.logo b{width:28px;height:28px;border-radius:6px;background:var(--gold);color:#000;display:grid;place-items:center;font-weight:900}
+.btn{display:inline-block;padding:11px 20px;border-radius:12px;background:linear-gradient(90deg,#7c3aed,#a78bfa);color:#fff;text-decoration:none;font-weight:600;border:0;font-size:15px}
+.btn.o{background:#241a45;color:#b79cff}
+.hero{padding:44px 0 24px}h1{font-size:34px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:36px 0 12px}
+.mu{color:var(--mu)}.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px}
+.g3{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.n{width:30px;height:30px;border-radius:50%;background:#241a45;color:#b79cff;display:grid;place-items:center;font-weight:700;margin-bottom:8px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #1a1824}th{color:var(--mu);font-weight:400;font-size:13px}
+td.r{color:var(--gold);font-weight:600}
+input[type=range]{width:100%;accent-color:#a78bfa}.big{font-size:30px;font-weight:700;color:var(--gr)}
+details{border-bottom:1px solid #1a1824;padding:12px 0}summary{cursor:pointer;font-weight:600}
+footer{margin:40px 0 30px;font-size:12px;color:var(--mu)}
+</style></head><body>
+<header><div class="w"><a class="logo" href="index.html"><b>D</b>Devix Capital</a><a class="btn o" href="terminal.html">Open terminal</a></div></header>
+<main class="w">
+<section class="hero"><h1>Partner Program<br><span style="color:var(--gold)">Earn per lot your clients trade</span></h1>
+<p class="mu">Invite traders with your own code. When they close trades on a real account, you earn a fixed commission per lot. The more active clients you have, the higher your level and your rate.</p>
+<a class="btn" href="terminal.html">Become a partner</a> <a class="btn o" href="#calc">Try the calculator</a></section>
+
+<h2>How it works</h2>
+<div class="g3">
+<div class="card"><div class="n">1</div><b>Apply</b><p class="mu">Open the terminal, go to Profile, Partner program, and tap Become a partner. We approve your account and you get a code and a link.</p></div>
+<div class="card"><div class="n">2</div><b>Share</b><p class="mu">Give your code or link to traders. They enter it at signup, or in the Partner screen before their first commission trade.</p></div>
+<div class="card"><div class="n">3</div><b>Earn</b><p class="mu">Each time a client closes a real-account trade of 0.01 lot or more, commission is added to your IB wallet.</p></div>
+<div class="card"><div class="n">4</div><b>Withdraw</b><p class="mu">After a 7 day hold, request a payout (minimum $10). Once approved it goes to your main Devix wallet.</p></div>
+</div>
+
+<h2>Levels</h2>
+<p class="mu">Your level depends on your <b>active clients</b>: clients who closed at least one real trade of 0.01 lot or more in the last 30 days.</p>
+<div class="card" style="padding:4px 8px;overflow-x:auto"><table id="lv"><thead><tr><th>Level</th><th>Active clients</th><th>Commission per lot</th></tr></thead><tbody>
+<tr><td>Starter</td><td>0+</td><td class="r">$5</td></tr><tr><td>Bronze</td><td>5+</td><td class="r">$6</td></tr><tr><td>Silver</td><td>15+</td><td class="r">$7</td></tr>
+<tr><td>Gold</td><td>30+</td><td class="r">$8</td></tr><tr><td>Platinum</td><td>60+</td><td class="r">$9</td></tr><tr><td>Diamond</td><td>100+</td><td class="r">$10</td></tr></tbody></table></div>
+<p class="mu" style="font-size:13px">Levels and rates can be changed by Devix Capital. Your level is recalculated automatically. The Partner screen shows how many more active clients you need for the next level.</p>
+
+<h2 id="calc">Estimate your commission</h2>
+<div class="card">
+<label>Active clients: <b id="vc">10</b></label><input id="c" type="range" min="0" max="150" value="10">
+<label style="display:block;margin-top:10px">Average lots per client per month: <b id="vl">2</b></label><input id="l" type="range" min="0.5" max="20" step="0.5" value="2">
+<div style="margin-top:14px" class="mu">Your level: <b id="lvn" style="color:var(--gold)"></b> · <span id="rt"></span> per lot</div>
+<div class="big" id="out"></div><div class="mu" style="font-size:12px">per month, before the 7 day hold. This is only an example calculation, not a promise or guarantee of income. Real earnings depend on how much your clients actually trade.</div></div>
+
+<h2>Rules</h2>
+<div class="card"><ul style="margin:0;padding-left:20px">
+<li>Commission is paid only on <b>closed trades of real accounts</b>. Demo accounts do not count.</li>
+<li>Minimum 0.01 lot per trade. Each trade is paid once.</li>
+<li>Commission is based on trading volume only. You are not paid for signing people up, and there is no joining fee.</li>
+<li>You cannot use your own code. Fake, duplicate or abusive trading (for example trading only to create commission) is not allowed.</li>
+<li>Commission is held for 7 days. Devix Capital may reverse commission from invalid or abusive trades and may block a partner account.</li>
+<li>One level only: you earn from clients you invited directly.</li>
+<li>Payouts go to your main Devix wallet after admin approval. Minimum payout is $10.</li>
+<li>Partners must follow local laws and must not promise guaranteed profits or returns to anyone.</li>
+</ul></div>
+
+<h2>Questions</h2>
+<details><summary>Do I earn when my client loses or wins?</summary><p class="mu">Both. Commission depends on the lots traded, not on profit or loss.</p></details>
+<details><summary>What counts as an active client?</summary><p class="mu">A client who closed at least one real trade of 0.01 lot or more in the last 30 days. If they stop trading they become inactive and your level can go down.</p></details>
+<details><summary>When can I withdraw?</summary><p class="mu">Each commission becomes available 7 days after the trade closes. Then request a payout of $10 or more from the Partner screen.</p></details>
+<details><summary>Can I get commission from my own trades?</summary><p class="mu">No. Your own code cannot be used on your own account.</p></details>
+<details><summary>Is there a cost to join?</summary><p class="mu">No. Partner accounts are free but need approval.</p></details>
+
+<p style="margin-top:28px"><a class="btn" href="terminal.html">Become a partner</a></p>
+<footer>Trading leveraged products such as forex and gold carries a high risk of loss. Partner commission is not investment advice and is not guaranteed. See the <a href="terms.html">General Business Terms</a> and <a href="privacy.html">Privacy Policy</a>. Contact: devixglobalofficial@gmail.com</footer>
+</main>
+<script>
+var T=[[100,'Diamond',10],[60,'Platinum',9],[30,'Gold',8],[15,'Silver',7],[5,'Bronze',6],[0,'Starter',5]];
+function u(){var c=+document.getElementById('c').value,l=+document.getElementById('l').value,t=T.find(function(x){return c>=x[0]});
+document.getElementById('vc').textContent=c;document.getElementById('vl').textContent=l;document.getElementById('lvn').textContent=t[1];
+document.getElementById('rt').textContent='$'+t[2];document.getElementById('out').textContent='$'+(c*l*t[2]).toLocaleString('en-US',{maximumFractionDigits:0})}
+document.getElementById('c').oninput=document.getElementById('l').oninput=u;u();
+</script></body></html>
