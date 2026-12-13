@@ -212,6 +212,7 @@ const SYMS=[
  {s:'XAUUSD',n:'Gold',p:2650.42,d:2,spr:.35,c:100,lev:500,vol:.0004,tv:'OANDA:XAUUSD'},
  {s:'BTCUSD',n:'Bitcoin',p:97250.5,d:2,spr:18,c:1,lev:500,vol:.0007,tv:'BITSTAMP:BTCUSD',crypto:1},
  {s:'EURUSD',n:'Euro / US Dollar',p:1.0842,d:5,spr:.00012,c:100000,lev:500,vol:.00004,tv:'OANDA:EURUSD'},
+ {s:'GBPUSD',n:'British Pound / US Dollar',p:1.3,d:5,spr:.00015,c:100000,lev:500,vol:.00004,tv:'OANDA:GBPUSD',nofeed:1},
  {s:'XAGUSD',n:'Silver',p:75,d:3,spr:.04,c:5000,lev:500,vol:.0006,tv:'OANDA:XAGUSD'},
  {s:'ETHUSD',n:'Ethereum',p:3500,d:2,spr:1,c:1,lev:500,vol:.0009,tv:'BINANCE:ETHUSDT',crypto:1},
  {s:'SOLUSD',n:'Solana',p:180,d:2,spr:.08,c:1,lev:500,vol:.0012,tv:'BINANCE:SOLUSDT',crypto:1},
@@ -219,7 +220,7 @@ const SYMS=[
  {s:'XRPUSD',n:'XRP',p:2.2,d:4,spr:.0006,c:100,lev:500,vol:.0012,tv:'BINANCE:XRPUSDT',crypto:1}
 ];
 const M=Object.fromEntries(SYMS.map(x=>[x.s,x]));
-const PIP={XAGUSD:.001,XAUUSD:.1,BTCUSD:1,EURUSD:.0001,ETHUSD:.1,SOLUSD:.01,BNBUSD:.1,XRPUSD:.0001};const pipVal=k=>PIP[k]*M[k].c;
+const PIP={GBPUSD:.0001,XAGUSD:.001,XAUUSD:.1,BTCUSD:1,EURUSD:.0001,ETHUSD:.1,SOLUSD:.01,BNBUSD:.1,XRPUSD:.0001};const pipVal=k=>PIP[k]*M[k].c;
 const mk=()=>Object.fromEntries(SYMS.map(x=>[x.s,{mid:x.p,open:x.p,h:[x.p]}]));
 const bidAsk=(q,k)=>({bid:q[k].mid-M[k].spr/2,ask:q[k].mid+M[k].spr/2});
 const money=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -233,13 +234,14 @@ const cls=n=>n>=0?'text-[#2ecc71]':'text-[#ff4d4f]';
    MC = margin call level %, SO = stop-out level %, HOURS = block trading while gold/forex are closed (set false for weekend testing).
    STOPLVL = minimum distance between an order level (SL, TP, pending price) and the market price. */
 const RULES={MC:100,SO:50,HOURS:true};
-const STOPLVL={XAGUSD:.05,XAUUSD:.5,BTCUSD:30,EURUSD:.0003,ETHUSD:2,SOLUSD:.2,BNBUSD:1,XRPUSD:.002};
+const STOPLVL={GBPUSD:.0003,XAGUSD:.05,XAUUSD:.5,BTCUSD:30,EURUSD:.0003,ETHUSD:2,SOLUSD:.2,BNBUSD:1,XRPUSD:.002};
 const mktOpen=(sym,t=new Date())=>{
  if(!RULES.HOURS||(M[sym]&&M[sym].crypto))return true;
  const d=t.getUTCDay(),h=t.getUTCHours()+t.getUTCMinutes()/60;
  return !(d===6||(d===5&&h>=22)||(d===0&&h<22));
 };
-const closedMsg=sy=>sy+' market is closed for the weekend. It reopens Monday 03:30 IST.';
+const tradable=sym=>mktOpen(sym)&&!(M[sym]&&M[sym].nofeed&&!isLive(sym));   /* symbols without a free feed only trade on a live price */
+const closedMsg=sy=>mktOpen(sy)?sy+' has no live price right now. Try again in a moment.':sy+' market is closed for the weekend. It reopens Monday 03:30 IST.';
 const MT5U=((window.DEVIX_CONFIG||{}).url||'')+'/functions/v1/mt5';
 const PROOF_OK=/^(image\/(jpeg|png|webp)|application\/pdf)$/;
 const proofCheck=f=>!f?'Choose a file first.':!PROOF_OK.test(f.type)?'Use a JPG, PNG, WebP or PDF file.':f.size>3*1024*1024?'File is too large (max 3 MB).':'';
@@ -264,7 +266,7 @@ const pendErr=(sym,side,kind,p,bid,ask)=>{const L=STOPLVL[sym],d=M[sym].d,l=L.to
  return null};
 
 const TFS=[['1m',60],['5m',300],['15m',900],['1H',3600],['4H',14400],['1D',86400]];
-const CD={};
+const CD={};const PS={auto:true,log:false};   /* chart price-scale choices kept while switching symbols */
 /* ---- live market feed: Binance public data, no API key ----
    BTCUSD <- BTCUSDT, XAUUSD <- PAXGUSDT (gold-backed token, tracks spot gold), EURUSD <- EURUSDT.
    */
@@ -281,7 +283,7 @@ const HOSTS=['https://api.binance.com','https://data-api.binance.vision','https:
 const WSS=['wss://stream.binance.com:9443','wss://data-stream.binance.vision','wss://stream.binance.com:443'];
 let HI=0;
 const bfetch=(path,n)=>{n=n||0;return fetch(HOSTS[(HI+n)%HOSTS.length]+path).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{HI=(HI+n)%HOSTS.length;return j}).catch(e=>{if(n<HOSTS.length-1)return bfetch(path,n+1);throw e})};
-let PXERR='';let RELAYT=0;const RAW={},ANC={},RP={},PXT={},BASIS={},PXPAIR={XAUUSD:1,EURUSD:1,BTCUSD:1};
+let PXERR='';let RELAYT=0;const RAW={},ANC={},RP={},PXT={},BASIS={},PXPAIR={XAUUSD:1,XAGUSD:1,EURUSD:1,GBPUSD:1,BTCUSD:1};
 function startFeed(){
  const back=Object.fromEntries(Object.entries(FEED).map(([k,v])=>[v,k]));let ws,retry=0,wi=0;
  const CFG=window.DEVIX_CONFIG||{},PX=CFG.url?CFG.url+'/functions/v1/prices':null;let pxFail=0,pxNext=0;
@@ -315,7 +317,7 @@ function startFeed(){
     Preferred: our own WebSocket (CFG.relayWs). Otherwise: Supabase Realtime broadcast. */
  const onTick=p=>{if(!p)return;
   const ag=p.ages||{};let any=false;
-  ['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(!(p[k]>0))return;any=true;
+  ['XAUUSD','XAGUSD','EURUSD','GBPUSD','BTCUSD'].forEach(k=>{if(!(p[k]>0))return;any=true;
    if((ag[k]||0)<=15000){set(k,p[k],true);ANC[k]=0;return}              /* fresh stream: use the price as is */
    if(RAW[k]>0&&RP[k]!==p[k]){const first=BASIS[k]===undefined;RP[k]=p[k];BASIS[k]=p[k]-RAW[k];ANC[k]=Date.now();if(first)basisFirst(k);set(k,RAW[k],false)}  /* slow feed (free plan): new anchor, Binance keeps it moving */
   });if(any)RELAYT=Date.now()};
@@ -334,7 +336,7 @@ function startFeed(){
   c.channel('prices',{config:{private:true}}).on('broadcast',{event:'tick'},m=>onTick(m&&m.payload)).subscribe()}catch(e){}};
  Promise.resolve(window.DVX&&DVX.ready).then(()=>{if(window.DVX&&DVX.me&&DVX.me())relayStart()}).catch(()=>{});
  const pxPoll=()=>{if(!PX||document.hidden||Date.now()<pxNext||Date.now()-RELAYT<10000)return;
-  fetch(PX,{headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key}}).then(x=>{if(!x.ok){PXERR=String(x.status);throw 0}return x.json()}).then(j=>{pxFail=0;PXERR='';['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(j[k]>0)set(k,j[k],true)})}).catch(()=>{if(!PXERR)PXERR='net';if(++pxFail>=3){pxFail=0;pxNext=Date.now()+60000}})};
+  fetch(PX,{headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key}}).then(x=>{if(!x.ok){PXERR=String(x.status);throw 0}return x.json()}).then(j=>{pxFail=0;PXERR='';['XAUUSD','XAGUSD','EURUSD','GBPUSD','BTCUSD'].forEach(k=>{if(j[k]>0)set(k,j[k],true)})}).catch(()=>{if(!PXERR)PXERR='net';if(++pxFail>=3){pxFail=0;pxNext=Date.now()+60000}})};
  setInterval(pxPoll,2000);pxPoll();
  Object.entries(FEED).filter(([k])=>!FUT[k]).forEach(([k,v])=>bfetch('/api/v3/ticker/24hr?symbol='+v).then(j=>{if(j&&j.openPrice)HOPEN[k]=parseFloat(j.openPrice)}).catch(()=>{}));
 }
@@ -359,7 +361,7 @@ startFeed();
 function getC(sym,tf,mid){
  const k=sym+tf,ms=tf*1000,b=Math.floor(Date.now()/ms)*ms;let a=CD[k];
  if(!a){a=[];const v=M[sym].vol*Math.sqrt(tf)*.25;let p=mid;
-  for(let i=1;i<=160;i++){const c=p,o=c*(1+(Math.random()-.5)*2*v),h=Math.max(o,c)*(1+Math.random()*v*.5),l=Math.min(o,c)*(1-Math.random()*v*.5);a.unshift({t:b-i*ms,o,h,l,c});p=o}
+  if(!M[sym].nofeed)for(let i=1;i<=160;i++){const c=p,o=c*(1+(Math.random()-.5)*2*v),h=Math.max(o,c)*(1+Math.random()*v*.5),l=Math.min(o,c)*(1-Math.random()*v*.5);a.unshift({t:b-i*ms,o,h,l,c});p=o}
   a.push({t:b,o:mid,h:mid,l:mid,c:mid});CD[k]=a}
  let L=a[a.length-1];
  if(L.t<b){const o=L.t<b-ms?mid:L.c;L={t:b,o,h:o,l:o,c:o};a.push(L);if(a.length>400)a.shift()}
@@ -376,7 +378,7 @@ const fmtT=(t,tf,tz,full)=>{const D=new Date(t*1000),o=tz&&tz!=='local'?{timeZon
 function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showMk,onPend,onAl,kill}){
  const box=useRef(null),R=useRef({lines:[],key:''}),P=useRef({}),nRef=useRef(70);
  P.current={tf,tz};
- const [draft,setDraft]=useState(null),[cm,setCm]=useState(null),[hv,setHv]=useState(null),[lg,setLg]=useState(null),[,setTk]=useState(0);
+ const [au,setAu]=useState(PS.auto),[lgm,setLgm]=useState(PS.log),[draft,setDraft]=useState(null),[cm,setCm]=useState(null),[hv,setHv]=useState(null),[lg,setLg]=useState(null),[,setTk]=useState(0);
  const d=M[sym].d;
  const C=getC(sym,tf,q[sym].mid);
  const fmtOpts=()=>({timeScale:{tickMarkFormatter:t=>fmtT(t,P.current.tf,P.current.tz)},localization:{timeFormatter:t=>fmtT(t,P.current.tf,P.current.tz,true)}});
@@ -411,6 +413,9 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
  // 2) feed candles + indicators (live)
  useEffect(()=>{
   const S=R.current;if(!S.cs)return;
+  /* A = auto-fit the price axis, L = logarithmic axis. Dragging the axis switches A off, like TradingView. */
+  if(S.lm!==lgm||S.am!==au){S.c.priceScale('right').applyOptions({mode:lgm?1:0,autoScale:au});S.lm=lgm;S.am=au;PS.auto=au;PS.log=lgm}
+  else{const o=S.c.priceScale('right').options();if(o.autoScale===false&&au)setAu(false)}
   const T=c=>Math.floor(c.t/1000),key=sym+tf+'|'+(CDV[sym+tf]||0),tt=C.map(T),cl=C.map(c=>c.c);
   const data=C.map((c,i)=>({time:tt[i],open:c.o,high:c.h,low:c.l,close:c.c}));
   if(S.key!==key){S.cs.setData(data);S.key=key;S.need=true}
@@ -475,6 +480,9 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
  return html`<div class="w-full h-full relative bg-[#09090d] overflow-hidden select-none" onClick=${click} onContextMenu=${ctx} onMouseMove=${e=>{if(draft&&ready)setHv(pt(e))}}>
   <div ref=${box} class="absolute inset-0" style=${{cursor:tool?'crosshair':'default'}}></div>
   ${ov}
+  <div class="absolute z-[7] flex gap-1.5" style=${{right:76,bottom:34}} onClick=${e=>e.stopPropagation()}>
+   <button title="Auto-fit the price axis" onClick=${()=>{setAu(a=>!a)}} class=${'w-8 h-8 rounded-md text-sm font-bold border '+(au?'bg-white text-black border-white':'bg-[#121019]/90 text-[#aab3c0] border-[#2a2636]')}>A</button>
+   <button title="Logarithmic price axis" onClick=${()=>setLgm(v=>!v)} class=${'w-8 h-8 rounded-md text-sm font-bold border '+(lgm?'bg-white text-black border-white':'bg-[#121019]/90 text-[#aab3c0] border-[#2a2636]')}>L</button></div>
   ${!mktOpen(sym)&&html`<div class="absolute inset-0 z-[6] grid place-items-center bg-[#09090d]/80 pointer-events-none"><div class="text-center px-6"><div class="text-base font-semibold text-[#f5c451]">${sym} market is closed</div><div class="text-xs text-[#aab3c0] mt-1">Weekend break. Reopens Monday 03:30 IST (Sunday 22:00 UTC).</div></div></div>`}
   <div class="absolute left-2 top-1 z-[5] text-xs text-[#aab3c0] num pointer-events-none">${sym} · ${TFS.find(a=>a[1]===tf)[0]}   O ${hc.o.toFixed(d)}  H ${hc.h.toFixed(d)}  L ${hc.l.toFixed(d)}  C ${hc.c.toFixed(d)}</div>
   ${cm&&html`<div class="absolute z-10 w-52 rounded-lg bg-[#121019] border border-[#2a2636] shadow-xl py-1 text-xs" style=${{left:cm.x,top:cm.y}} onClick=${e=>e.stopPropagation()}>
@@ -866,7 +874,7 @@ function App(){
   const q={};for(const k in s.q){const o=s.q[k],mc=!M[k].crypto&&!mktOpen(k),lv=!mc&&isLive(k);const mid=mc?(LIVE[k]!=null?LIVE[k]:o.mid):lv?LIVE[k]:o.mid*(1+(Math.random()-.5)*2*M[k].vol);q[k]={mid,open:lv?(HOPEN[k]||(o.live?o.open:mid)):o.open,live:lv,h:[...o.h.slice(-119),mid]}}
   let bal=s.bal,hist=s.hist,pos=[],pend=[];const ev=[];
   for(const p of s.pos){
-   if(!mktOpen(p.sym)){pos.push(p);continue}
+   if(!tradable(p.sym)){pos.push(p);continue}
    const {bid,ask}=bidAsk(q,p.sym);
    let hit=null;
    if(p.tp&&(p.side==='buy'?bid>=p.tp:ask<=p.tp))hit=['TP',p.tp];
@@ -874,7 +882,7 @@ function App(){
    if(hit){const px=hit[1];const pnl=(p.side==='buy'?px-p.entry:p.entry-px)*p.lots*M[p.sym].c;bal+=pnl;hist=[{...p,exit:px,pnl,closed:tm(),ct:Date.now(),why:hit[0]},...hist]}
    else pos.push(p)}
   for(const o of s.pend){
-   if(!mktOpen(o.sym)){pend.push(o);continue}
+   if(!tradable(o.sym)){pend.push(o);continue}
    const {bid,ask}=bidAsk(q,o.sym),stp=o.kind==='stop';
    const fill=o.side==='buy'?(stp?ask>=o.price:ask<=o.price):(stp?bid<=o.price:bid>=o.price);
    if(!fill){pend.push(o);continue}
@@ -885,7 +893,7 @@ function App(){
   let a=accOf(bal,pos,q);
   while(a.lvl!=null&&a.lvl<=RULES.SO){
    let w=null,wl=Infinity;
-   for(const p of pos){if(!mktOpen(p.sym))continue;const b=bidAsk(q,p.sym),l=pnlOf(p,b.bid,b.ask);if(l<wl){wl=l;w=p}}
+   for(const p of pos){if(!tradable(p.sym))continue;const b=bidAsk(q,p.sym),l=pnlOf(p,b.bid,b.ask);if(l<wl){wl=l;w=p}}
    if(!w)break;
    const b=bidAsk(q,w.sym),ex=w.side==='buy'?b.bid:b.ask;bal+=wl;
    hist=[{...w,exit:ex,pnl:wl,closed:tm(),ct:Date.now(),why:'Stop out'},...hist];pos=pos.filter(z=>z!==w);
@@ -903,7 +911,7 @@ function App(){
  const step=lots>=1?.1:.01;
 
  const place=()=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(side,lots,parseFloat(tp)||null,parseFloat(sl)||null,otab==='market'?'market':okind,parseFloat(pp));return}if(!curId){flash('Choose a trading account first.',true);return}
-  if(!mktOpen(sym)){flash(closedMsg(sym),true);return}
+  if(!tradable(sym)){flash(closedMsg(sym),true);return}
   const t=parseFloat(tp)||null,s=parseFloat(sl)||null;
   if(req>acc.free){flash('Not enough free margin. Deposit funds or reduce the lot size.',true);return}
   if(otab==='market'){
@@ -917,19 +925,19 @@ function App(){
    flash(`${side==='buy'?'Buy':'Sell'} ${okind} placed at ${p}`);setTab('pend');
   }
  };
- const close=id=>{const p0=S.pos.find(z=>z.id===id);if(p0&&!mktOpen(p0.sym)){flash(closedMsg(p0.sym),true);return}
+ const close=id=>{const p0=S.pos.find(z=>z.id===id);if(p0&&!tradable(p0.sym)){flash(closedMsg(p0.sym),true);return}
   setS(s=>{const p=s.pos.find(z=>z.id===id);if(!p)return s;
    const {bid,ask}=bidAsk(s.q,p.sym);const ex=p.side==='buy'?bid:ask;const pnl=pnlOf(p,bid,ask);
    return {...s,bal:s.bal+pnl,pos:s.pos.filter(z=>z.id!==id),hist:[{...p,exit:ex,pnl,closed:tm(),ct:Date.now(),why:'Manual'},...s.hist]}})};
  const closeHalf=id=>{const p0=S.pos.find(z=>z.id===id);if(!p0)return;
-  if(!mktOpen(p0.sym)){flash(closedMsg(p0.sym),true);return}
+  if(!tradable(p0.sym)){flash(closedMsg(p0.sym),true);return}
   const h=Math.floor(p0.lots/2*100)/100;if(h<.01||p0.lots-h<.01){flash('This position is too small to split.',true);return}
   setS(s=>{const p=s.pos.find(z=>z.id===id);if(!p)return s;
    const {bid,ask}=bidAsk(s.q,p.sym);const ex=p.side==='buy'?bid:ask,part={...p,lots:h},pnl=pnlOf(part,bid,ask);
    return {...s,bal:s.bal+pnl,pos:s.pos.map(z=>z.id===id?{...z,lots:Math.round((z.lots-h)*100)/100}:z),hist:[{...part,id:uid(),exit:ex,pnl,closed:tm(),ct:Date.now(),why:'Partial'},...s.hist]}});
   flash('Closed half of the position')};
  const saveMod=()=>{const m=modS;if(!m)return;
-  if(!mktOpen(m.sym)){flash(closedMsg(m.sym),true);return}
+  if(!tradable(m.sym)){flash(closedMsg(m.sym),true);return}
   const t=parseFloat(m.tp)||null,s2=parseFloat(m.sl)||null,b=bidAsk(S.q,m.sym);
   if(m.type==='pos'){
    const e=slTpErr(m.sym,m.side,m.side==='buy'?b.bid:b.ask,t,s2);if(e){flash(e,true);return}
@@ -971,7 +979,7 @@ function App(){
  const lotCtl=html`<div><label class="text-xs text-[#8b95a5]">Lot size</label><div class="flex mt-1 mb-1"><button onClick=${()=>setL(lots-step)} class="w-10 rounded-l-lg bg-[#2a2636] text-lg">−</button><input type="number" step="0.01" min="0.01" max="10" value=${lots} onChange=${e=>setL(parseFloat(e.target.value)||.01)} class="min-w-0 flex-1 text-center bg-[#09090d] border-y border-[#2a2636] py-2 num"/><button onClick=${()=>setL(lots+step)} class="w-10 rounded-r-lg bg-[#2a2636] text-lg">+</button></div><div class="flex gap-1 mb-3">${[.01,.1,1,5,10].map(v=>html`<button key=${v} onClick=${()=>setL(v)} class="flex-1 text-[11px] py-1 rounded bg-[#1a1824] text-[#aab3c0]">${v}</button>`)}</div></div>`;
  const bar=html`<div class="shrink-0 flex flex-wrap gap-x-6 gap-y-1 px-3 py-1.5 bg-[#0e0d14] border-t border-[#1a1824] text-xs num">${[['Balance',money(S.bal)],['Equity',money(acc.eq)],['Margin',money(acc.mg)],['Free margin',money(acc.free)],['Margin level',acc.lvl==null?'—':acc.lvl.toFixed(2)+'%']].map(([l,v])=>html`<span key=${l}><span class="text-[#6d7685]">${l} </span>${v}</span>`)}${acc.lvl!=null&&acc.lvl<RULES.MC&&html`<span class="text-[#ff4d4f] font-semibold">Margin call · stop-out at ${RULES.SO}%</span>`}<span><span class="text-[#6d7685]">Total floating P/L </span><b class=${cls(acc.fl)}>${money(acc.fl)}</b></span></div>`;
  const rAmt=S.bal*(parseFloat(rk)||0)/100,pips=parseFloat(rp)||0,rawL=pips>0?rAmt/(pips*pipVal(sym)):0,rLots=Math.min(10,Math.max(.01,Math.floor(rawL*100)/100)),slPx=px-(side==='buy'?1:-1)*pips*PIP[sym];
- const quick=sd=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(sd,lots,null,null);return}if(!curId){flash('Choose a trading account first.',true);return}if(!mktOpen(sym)){flash(closedMsg(sym),true);return}const pxx=sd==='buy'?ask:bid;if(marginOf(sym,pxx,lots)>acc.free){flash('Not enough free margin. Reduce the lot size.',true);return}
+ const quick=sd=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(sd,lots,null,null);return}if(!curId){flash('Choose a trading account first.',true);return}if(!tradable(sym)){flash(closedMsg(sym),true);return}const pxx=sd==='buy'?ask:bid;if(marginOf(sym,pxx,lots)>acc.free){flash('Not enough free margin. Reduce the lot size.',true);return}
   setS(x=>({...x,pos:[{id:uid(),sym,side:sd,lots,entry:pxx,tp:null,sl:null,time:tm()},...x.pos]}));flash(`${sd==='buy'?'Buy':'Sell'} ${lots.toFixed(2)} ${sym} opened at ${pxx.toFixed(I.d)}`);setTab('pos')};
  const tabs=[['pos','Open positions',S.pos.length],['pend','Pending orders',S.pend.length],['hist','Closed history',S.hist.length],['al','Alerts',S.al.length],...(mt5&&mt5.linked?[['mt5','MT5 account',(mt5.positions||[]).length+(mt5.orders||[]).length]]:[])];
 
@@ -1049,7 +1057,7 @@ function App(){
     ${mode==='regular'&&html`<div class="grid grid-cols-2 gap-2 mb-3">
      <div><label class="text-xs text-[#8b95a5]">Take profit</label><input type="number" value=${tp} onChange=${e=>setTp(e.target.value)} placeholder="Optional" class="w-full mt-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/></div>
      <div><label class="text-xs text-[#8b95a5]">Stop loss</label><input type="number" value=${sl} onChange=${e=>setSl(e.target.value)} placeholder="Optional" class="w-full mt-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/></div></div>`}
-    ${mode!=='risk'&&!mktOpen(sym)&&html`<div class="mb-3 p-2 rounded-lg bg-[#f5c451]/10 border border-[#f5c451]/40 text-xs text-[#f5c451]">${closedMsg(sym)}</div>`}
+    ${mode!=='risk'&&!tradable(sym)&&html`<div class="mb-3 p-2 rounded-lg bg-[#f5c451]/10 border border-[#f5c451]/40 text-xs text-[#f5c451]">${closedMsg(sym)}</div>`}
     ${mode==='regular'&&html`<p class="text-[11px] text-[#6d7685] mb-3 -mt-1">Stop loss and take profit must be at least ${STOPLVL[sym].toFixed(I.d)} away from the price.</p>`}
     ${mode==='one'&&html`<p class="text-xs text-[#8b95a5] mb-3">One-click is on. Tapping Buy or Sell opens a market trade at once with ${lots.toFixed(2)} lots and no confirmation.</p>`}
     ${mode==='risk'&&html`<div>
