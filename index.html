@@ -266,7 +266,7 @@ input:focus,button:focus-visible,a:focus-visible{outline:2px solid #d4af37;outli
 <footer class="border-t border-[#1a1824] bg-[#0e0d14]">
  <div class="max-w-6xl mx-auto px-4 py-10 text-xs text-[#6d7685] leading-relaxed">
   <p class="mb-3"><b class="text-[#8b95a5]">Risk notice.</b> Trading leveraged products such as CFDs, forex and crypto carries a high risk of losing money quickly. Do not trade with money you cannot afford to lose. Prices shown are indicative market data and may differ from executable prices.</p>
-  <p class="mb-2"><a href="terms.html" class="underline hover:text-white">General Business Terms</a> &middot; <a href="privacy.html" class="underline hover:text-white">Privacy Policy</a></p>
+  <p class="mb-2"><a href="terms.html" class="underline hover:text-white">General Business Terms</a> &middot; <a href="privacy.html" class="underline hover:text-white">Privacy Policy</a> &middot; <a href="partner.html" class="underline hover:text-white">Partner Program</a></p>
   <p>© <span id="yr"></span> Devix Capital. All rights reserved.</p>
  </div>
 </footer>
@@ -343,7 +343,7 @@ $('form').addEventListener('submit',async e=>{e.preventDefault();$('err').classL
  try{
   if(mfaFactor)r=await DVX.verifyLogin(mfaFactor,$('fCode').value);
   else if(mode==='signup'){const v=signupCheck();if(v){showErr(v);$('sub').disabled=false;return}
-   r=await DVX.register($('fName').value.trim()+' '+$('fLast').value.trim(),$('fEmail').value,$('fPass').value,{phone:'+91'+$('fPhone').value.trim(),referral:$('fRef').value.trim()||null})}
+   r=await DVX.register($('fName').value.trim()+' '+$('fLast').value.trim(),$('fEmail').value,$('fPass').value,{phone:'+91'+$('fPhone').value.trim(),referral:($('fRef').value.trim()||(function(){try{return localStorage.getItem('dvx_ref')}catch(e){return null}})()||'').toUpperCase()||null})}
   else r=await DVX.login($('fEmail').value,$('fPass').value);
  }catch(x){console.error(x);r={err:'Could not reach the server ('+String((x&&x.message)||x).slice(0,80)+'). Check your connection and try again.'}}
  $('sub').disabled=false;
@@ -372,5 +372,5 @@ connect();
 
 });
 </script>
-</body>
+<script>try{var q=new URLSearchParams(location.search).get('ref');if(q){q=q.replace(/[^A-Za-z0-9]/g,'').slice(0,12).toUpperCase();localStorage.setItem('dvx_ref',q);var f=document.getElementById('fRef');if(f)f.value=q}}catch(e){}</script></body>
 </html>
