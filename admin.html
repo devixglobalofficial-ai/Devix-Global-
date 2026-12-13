@@ -283,7 +283,7 @@ function App(){
  useEffect(()=>{loadP();const id=setInterval(loadP,15000);return()=>clearInterval(id)},[]);
  const depP=id=>proofs.find(p=>p.kind==='deposit'&&p.ref===String(id));
  const kycP=(uid,i)=>proofs.find(p=>p.kind==='kyc'&&p.uid===uid&&p.ref===String(i));
- const openP=async p=>{if(!p||!p.path)return;const r=await DVX.client().storage.from('proofs').createSignedUrl(p.path,300);if(r.error)return flash(r.error.message);setView({url:r.data.signedUrl,name:p.name||'file',pdf:/\.pdf$/i.test(p.path)})};
+ const openP=async p=>{if(!p||!p.path)return;const lg=await DVX.client().rpc('admin_log_view',{p_proof:p.id});if(lg.error)return flash('Not opened, the view could not be logged: '+lg.error.message);const r=await DVX.client().storage.from('proofs').createSignedUrl(p.path,300);if(r.error)return flash(r.error.message);setView({url:r.data.signedUrl,name:p.name||'file',pdf:/\.pdf$/i.test(p.path)})};
  const kycInfo=p=>{if(!p||!p.meta)return '';const m=p.meta;return [m.name,m.dob,m.country,m.doc,m.pan].filter(Boolean).join(' · ')};
  const refresh=()=>tick(t=>t+1);
  const users=DVX.users().filter(u=>u.role==='user'),tx=DVX.txAll(),uOf=id=>users.find(u=>u.id===id)||{name:'(deleted)',email:''};
