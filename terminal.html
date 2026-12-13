@@ -925,7 +925,7 @@ function App(){
    if(!fill){pend.push(o);continue}
    const ex=stp?(o.side==='buy'?ask:bid):o.price;
    if(marginOf(o.sym,ex,o.lots)>accOf(bal,pos,q).free){ev.push('Pending '+o.side+' '+o.sym+' cancelled: not enough free margin.');continue}
-   pos.push({id:uid(),sym:o.sym,side:o.side,lots:o.lots,entry:ex,tp:o.tp,sl:o.sl,time:tm()})}
+   pos.push({id:uid(),sym:o.sym,side:o.side,lots:o.lots,entry:ex,tp:o.tp,sl:o.sl,time:tm(),ot:Date.now()})}
   /* stop-out: close the position with the biggest floating loss first, until margin level is above the stop-out level */
   let a=accOf(bal,pos,q);
   while(a.lvl!=null&&a.lvl<=RULES.SO){
@@ -956,7 +956,7 @@ function App(){
   if(req>acc.free){flash('Not enough free margin. Deposit funds or reduce the lot size.',true);return}
   if(otab==='market'){
    const e=slTpErr(sym,side,side==='buy'?bid:ask,t,s);if(e){flash(e,true);return}
-   setS(x=>({...x,pos:[{id:uid(),sym,side,lots,entry:px,tp:t,sl:s,time:tm()},...x.pos]}));
+   setS(x=>({...x,pos:[{id:uid(),sym,side,lots,entry:px,tp:t,sl:s,time:tm(),ot:Date.now()},...x.pos]}));
    flash(`${side==='buy'?'Buy':'Sell'} ${lots.toFixed(2)} ${sym} opened at ${px.toFixed(I.d)}`);setTab('pos');
   }else{
    const p=parseFloat(pp);if(!p){flash('Enter a pending order price.',true);return}
