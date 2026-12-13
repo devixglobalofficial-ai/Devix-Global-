@@ -212,13 +212,14 @@ const SYMS=[
  {s:'XAUUSD',n:'Gold',p:2650.42,d:2,spr:.35,c:100,lev:500,vol:.0004,tv:'OANDA:XAUUSD'},
  {s:'BTCUSD',n:'Bitcoin',p:97250.5,d:2,spr:18,c:1,lev:500,vol:.0007,tv:'BITSTAMP:BTCUSD',crypto:1},
  {s:'EURUSD',n:'Euro / US Dollar',p:1.0842,d:5,spr:.00012,c:100000,lev:500,vol:.00004,tv:'OANDA:EURUSD'},
+ {s:'XAGUSD',n:'Silver',p:75,d:3,spr:.04,c:5000,lev:500,vol:.0006,tv:'OANDA:XAGUSD'},
  {s:'ETHUSD',n:'Ethereum',p:3500,d:2,spr:1,c:1,lev:500,vol:.0009,tv:'BINANCE:ETHUSDT',crypto:1},
  {s:'SOLUSD',n:'Solana',p:180,d:2,spr:.08,c:1,lev:500,vol:.0012,tv:'BINANCE:SOLUSDT',crypto:1},
  {s:'BNBUSD',n:'BNB',p:700,d:2,spr:.5,c:1,lev:500,vol:.0008,tv:'BINANCE:BNBUSDT',crypto:1},
  {s:'XRPUSD',n:'XRP',p:2.2,d:4,spr:.0006,c:100,lev:500,vol:.0012,tv:'BINANCE:XRPUSDT',crypto:1}
 ];
 const M=Object.fromEntries(SYMS.map(x=>[x.s,x]));
-const PIP={XAUUSD:.1,BTCUSD:1,EURUSD:.0001,ETHUSD:.1,SOLUSD:.01,BNBUSD:.1,XRPUSD:.0001};const pipVal=k=>PIP[k]*M[k].c;
+const PIP={XAGUSD:.001,XAUUSD:.1,BTCUSD:1,EURUSD:.0001,ETHUSD:.1,SOLUSD:.01,BNBUSD:.1,XRPUSD:.0001};const pipVal=k=>PIP[k]*M[k].c;
 const mk=()=>Object.fromEntries(SYMS.map(x=>[x.s,{mid:x.p,open:x.p,h:[x.p]}]));
 const bidAsk=(q,k)=>({bid:q[k].mid-M[k].spr/2,ask:q[k].mid+M[k].spr/2});
 const money=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -232,7 +233,7 @@ const cls=n=>n>=0?'text-[#2ecc71]':'text-[#ff4d4f]';
    MC = margin call level %, SO = stop-out level %, HOURS = block trading while gold/forex are closed (set false for weekend testing).
    STOPLVL = minimum distance between an order level (SL, TP, pending price) and the market price. */
 const RULES={MC:100,SO:50,HOURS:true};
-const STOPLVL={XAUUSD:.5,BTCUSD:30,EURUSD:.0003,ETHUSD:2,SOLUSD:.2,BNBUSD:1,XRPUSD:.002};
+const STOPLVL={XAGUSD:.05,XAUUSD:.5,BTCUSD:30,EURUSD:.0003,ETHUSD:2,SOLUSD:.2,BNBUSD:1,XRPUSD:.002};
 const mktOpen=(sym,t=new Date())=>{
  if(!RULES.HOURS||(M[sym]&&M[sym].crypto))return true;
  const d=t.getUTCDay(),h=t.getUTCHours()+t.getUTCMinutes()/60;
@@ -268,6 +269,11 @@ const CD={};
    BTCUSD <- BTCUSDT, XAUUSD <- PAXGUSDT (gold-backed token, tracks spot gold), EURUSD <- EURUSDT.
    */
 const FEED={BTCUSD:'BTCUSDT',XAUUSD:'PAXGUSDT',EURUSD:'EURUSDT',ETHUSD:'ETHUSDT',SOLUSD:'SOLUSDT',BNBUSD:'BNBUSDT',XRPUSD:'XRPUSDT'};
+/* Gold and silver: Binance USDT-margined perpetual futures (XAUUSDT, XAGUSDT). They trade around the clock, so the terminal itself
+   switches the chart off at the weekend (see mktOpen). Gold keeps PAXGUSDT (spot) as a fallback when futures data is not reachable. */
+const FUT={XAUUSD:'XAUUSDT',XAGUSD:'XAGUSDT'};
+const FWS=['wss://fstream.binance.com/public/stream','wss://fstream.binance.com/stream'],FREST='https://fapi.binance.com';
+const FT={};const futOk=k=>FT[k]&&Date.now()-FT[k]<15000;
 const LIVE={},LIVE_T={},HOPEN={},CDV={},HLOAD={};
 const isLive=k=>LIVE[k]!=null&&Date.now()-LIVE_T[k]<15000;
 const KLI={60:'1m',300:'5m',900:'15m',3600:'1h',14400:'4h',86400:'1d'};
@@ -282,17 +288,29 @@ function startFeed(){
  const fresh=k=>PXT[k]&&Date.now()-PXT[k]<10000;
  /* Binance ticks: when the licensed price proxy is live for gold/EUR, use Binance only to learn the offset */
  const basisFirst=k=>{Object.keys(HLOAD).filter(x=>x.indexOf(k)===0).forEach(x=>{delete HLOAD[x];delete CD[x]});window.dispatchEvent(new Event('dvx-basis'))};
- const set=(k,v,own)=>{if(!(k&&v>0))return;if(!own)RAW[k]=v;if(!own&&PXPAIR[k]&&fresh(k)){const first=BASIS[k]===undefined;BASIS[k]=LIVE[k]-v;if(first)basisFirst(k);return}if(!own&&ANC[k]&&BASIS[k]!==undefined&&Date.now()-ANC[k]<1200000)v+=BASIS[k];LIVE[k]=v;LIVE_T[k]=Date.now();if(own)PXT[k]=Date.now()};
+ const set=(k,v,own)=>{if(!(k&&v>0))return;if(M[k]&&!M[k].crypto&&!mktOpen(k))return;if(!own)RAW[k]=v;if(!own&&PXPAIR[k]&&fresh(k)){const first=BASIS[k]===undefined;BASIS[k]=LIVE[k]-v;if(first)basisFirst(k);return}if(!own&&ANC[k]&&BASIS[k]!==undefined&&Date.now()-ANC[k]<1200000)v+=BASIS[k];LIVE[k]=v;LIVE_T[k]=Date.now();if(own)PXT[k]=Date.now()};
  const open=()=>{try{ws=new WebSocket(WSS[wi%WSS.length]+'/stream?streams='+Object.values(FEED).map(v=>v.toLowerCase()+'@bookTicker').join('/'))}catch(e){wi++;return setTimeout(open,3000)}
   ws.onopen=()=>{retry=0};
-  ws.onmessage=e=>{try{const d=JSON.parse(e.data).data;set(back[d.s],(parseFloat(d.b)+parseFloat(d.a))/2)}catch(_){}};
+  ws.onmessage=e=>{try{const d=JSON.parse(e.data).data,k=back[d.s];if(FUT[k]&&futOk(k))return;set(k,(parseFloat(d.b)+parseFloat(d.a))/2)}catch(_){}};
   ws.onclose=()=>{wi++;setTimeout(open,Math.min(15000,1500*++retry))};
   ws.onerror=()=>{try{ws.close()}catch(_){}}};
  open();
  /* fallback: if the websocket is blocked on this network, poll REST every 2s */
  const poll=()=>{if(document.hidden)return;if(Object.keys(FEED).every(k=>isLive(k)&&Date.now()-LIVE_T[k]<4000))return;
-  bfetch('/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(Object.values(FEED)))).then(a=>{a.forEach(x=>set(back[x.symbol],parseFloat(x.price)))}).catch(()=>{})};
+  bfetch('/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(Object.values(FEED)))).then(a=>{a.forEach(x=>{const k=back[x.symbol];if(FUT[k]&&futOk(k))return;set(k,parseFloat(x.price))})}).catch(()=>{})};
  setInterval(poll,2000);poll();
+ /* futures feed for gold and silver */
+ const fback=Object.fromEntries(Object.entries(FUT).map(([k,v])=>[v,k]));let fws,fretry=0,fwi=0;
+ const fopen=()=>{try{fws=new WebSocket(FWS[fwi%FWS.length]+'?streams='+Object.values(FUT).map(v=>v.toLowerCase()+'@bookTicker').join('/'))}catch(e){fwi++;return setTimeout(fopen,3000)}
+  fws.onopen=()=>{fretry=0};
+  fws.onmessage=e=>{try{const d=JSON.parse(e.data).data,k=fback[d.s],m=(parseFloat(d.b)+parseFloat(d.a))/2;if(k&&m>0){FT[k]=Date.now();set(k,m)}}catch(_){}};
+  fws.onclose=()=>{fwi++;setTimeout(fopen,Math.min(15000,1500*++fretry))};
+  fws.onerror=()=>{try{fws.close()}catch(_){}}};
+ fopen();
+ const fpoll=()=>{if(document.hidden)return;Object.entries(FUT).forEach(([k,v])=>{if(futOk(k)&&Date.now()-FT[k]<4000)return;
+  fetch(FREST+'/fapi/v1/ticker/bookTicker?symbol='+v).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{const m=(parseFloat(j.bidPrice)+parseFloat(j.askPrice))/2;if(m>0){FT[k]=Date.now();set(k,m)}}).catch(()=>{})})};
+ setInterval(fpoll,2000);fpoll();
+ Object.entries(FUT).forEach(([k,v])=>fetch(FREST+'/fapi/v1/ticker/24hr?symbol='+v).then(r=>r.json()).then(j=>{if(j&&j.openPrice)HOPEN[k]=parseFloat(j.openPrice)}).catch(()=>{}));
  /* price relay: our server holds ONE provider connection and sends the price to every logged-in terminal.
     Preferred: our own WebSocket (CFG.relayWs). Otherwise: Supabase Realtime broadcast. */
  const onTick=p=>{if(!p)return;
@@ -318,14 +336,24 @@ function startFeed(){
  const pxPoll=()=>{if(!PX||document.hidden||Date.now()<pxNext||Date.now()-RELAYT<10000)return;
   fetch(PX,{headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key}}).then(x=>{if(!x.ok){PXERR=String(x.status);throw 0}return x.json()}).then(j=>{pxFail=0;PXERR='';['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(j[k]>0)set(k,j[k],true)})}).catch(()=>{if(!PXERR)PXERR='net';if(++pxFail>=3){pxFail=0;pxNext=Date.now()+60000}})};
  setInterval(pxPoll,2000);pxPoll();
- Object.entries(FEED).forEach(([k,v])=>bfetch('/api/v3/ticker/24hr?symbol='+v).then(j=>{if(j&&j.openPrice)HOPEN[k]=parseFloat(j.openPrice)}).catch(()=>{}));
+ Object.entries(FEED).filter(([k])=>!FUT[k]).forEach(([k,v])=>bfetch('/api/v3/ticker/24hr?symbol='+v).then(j=>{if(j&&j.openPrice)HOPEN[k]=parseFloat(j.openPrice)}).catch(()=>{}));
 }
+/* candles that fall in the weekend closing window are dropped (gold/silver/forex only) */
+const closedAt=(ms,sym)=>{if(!RULES.HOURS||(M[sym]&&M[sym].crypto))return false;const t=new Date(ms),d=t.getUTCDay(),h=t.getUTCHours()+t.getUTCMinutes()/60;return d===6||(d===5&&h>=22)||(d===0&&h<22)};
 function loadHist(sym,tf,cb){
- const v=FEED[sym],k=sym+tf;if(!v||HLOAD[k])return;HLOAD[k]=1;
- bfetch('/api/v3/klines?symbol='+v+'&interval='+KLI[tf]+'&limit=300').then(a=>{
+ const k=sym+tf;if(HLOAD[k])return;
+ const fv=FUT[sym],sv=FEED[sym];if(!fv&&!sv)return;HLOAD[k]=1;
+ const fin=a=>{
   if(!Array.isArray(a))throw 0;
   const off=BASIS[sym]||0;/* shift history by the gold/EUR offset so candles meet the live price */
-  CD[k]=a.map(x=>({t:x[0],o:+x[1]+off,h:+x[2]+off,l:+x[3]+off,c:+x[4]+off}));CDV[k]=(CDV[k]||0)+1;cb&&cb()}).catch(()=>{HLOAD[k]=0});
+  const c=a.map(x=>({t:x[0],o:+x[1]+off,h:+x[2]+off,l:+x[3]+off,c:+x[4]+off})).filter(x=>!closedAt(x.t,sym));
+  if(!c.length)throw 0;
+  CD[k]=c;CDV[k]=(CDV[k]||0)+1;
+  if(!mktOpen(sym)&&LIVE[sym]==null){LIVE[sym]=c[c.length-1].c;LIVE_T[sym]=0}   /* closed market: hold the last Friday price */
+  cb&&cb()};
+ const spot=()=>sv?bfetch('/api/v3/klines?symbol='+sv+'&interval='+KLI[tf]+'&limit=300'):Promise.reject(0);
+ (fv?fetch(FREST+'/fapi/v1/klines?symbol='+fv+'&interval='+KLI[tf]+'&limit=500').then(r=>{if(!r.ok)throw 0;return r.json()}).catch(spot):spot())
+  .then(fin).catch(()=>{HLOAD[k]=0});
 }
 startFeed();
 function getC(sym,tf,mid){
@@ -447,6 +475,7 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
  return html`<div class="w-full h-full relative bg-[#09090d] overflow-hidden select-none" onClick=${click} onContextMenu=${ctx} onMouseMove=${e=>{if(draft&&ready)setHv(pt(e))}}>
   <div ref=${box} class="absolute inset-0" style=${{cursor:tool?'crosshair':'default'}}></div>
   ${ov}
+  ${!mktOpen(sym)&&html`<div class="absolute inset-0 z-[6] grid place-items-center bg-[#09090d]/80 pointer-events-none"><div class="text-center px-6"><div class="text-base font-semibold text-[#f5c451]">${sym} market is closed</div><div class="text-xs text-[#aab3c0] mt-1">Weekend break. Reopens Monday 03:30 IST (Sunday 22:00 UTC).</div></div></div>`}
   <div class="absolute left-2 top-1 z-[5] text-xs text-[#aab3c0] num pointer-events-none">${sym} · ${TFS.find(a=>a[1]===tf)[0]}   O ${hc.o.toFixed(d)}  H ${hc.h.toFixed(d)}  L ${hc.l.toFixed(d)}  C ${hc.c.toFixed(d)}</div>
   ${cm&&html`<div class="absolute z-10 w-52 rounded-lg bg-[#121019] border border-[#2a2636] shadow-xl py-1 text-xs" style=${{left:cm.x,top:cm.y}} onClick=${e=>e.stopPropagation()}>
    <div class="px-3 py-1 text-[#6d7685] num">${sym} @ ${cm.p.toFixed(d)}</div>
@@ -834,7 +863,7 @@ function App(){
   setFrozen(!!u.frozen);setKyc(u.kyc);setS(s=>({...s,tx:DVX.txOf(U.id)}));force(n=>n+1);save();
  },2000);window.addEventListener('beforeunload',save);return()=>{clearInterval(id);window.removeEventListener('beforeunload',save)}},[]);
  useEffect(()=>{const id=setInterval(()=>setS(s=>{
-  const q={};for(const k in s.q){const o=s.q[k],lv=isLive(k);const mid=lv?LIVE[k]:o.mid*(1+(Math.random()-.5)*2*M[k].vol);q[k]={mid,open:lv?(HOPEN[k]||(o.live?o.open:mid)):o.open,live:lv,h:[...o.h.slice(-119),mid]}}
+  const q={};for(const k in s.q){const o=s.q[k],mc=!M[k].crypto&&!mktOpen(k),lv=!mc&&isLive(k);const mid=mc?(LIVE[k]!=null?LIVE[k]:o.mid):lv?LIVE[k]:o.mid*(1+(Math.random()-.5)*2*M[k].vol);q[k]={mid,open:lv?(HOPEN[k]||(o.live?o.open:mid)):o.open,live:lv,h:[...o.h.slice(-119),mid]}}
   let bal=s.bal,hist=s.hist,pos=[],pend=[];const ev=[];
   for(const p of s.pos){
    if(!mktOpen(p.sym)){pos.push(p);continue}
@@ -966,7 +995,7 @@ function App(){
     ${SYMS.map(x=>{const b=bidAsk(S.q,x.s);const ch=(S.q[x.s].mid/S.q[x.s].open-1)*100;
      return html`<button key=${x.s} onClick=${()=>{setSym(x.s);setMtab('chart')}} class=${'shrink-0 w-full text-left px-3 py-3 lg:py-2.5 border-b border-[#1a1824] lg:border-b-0 lg:border-l-2 '+(sym===x.s?'bg-[#171520] border-[#8b5cf6]':'border-transparent hover:bg-[#171520]')}>
       <div class="flex justify-between"><span class="font-medium text-sm">${x.s}<span class=${'ml-1.5 text-[9px] '+(S.q[x.s].live?'text-[#2ecc71]':'text-[#6d7685]')}>${S.q[x.s].live?(RELAYT&&Date.now()-RELAYT<10000&&((PXT[x.s]&&Date.now()-PXT[x.s]<10000)||(ANC[x.s]&&Date.now()-ANC[x.s]<1200000))?'● RELAY':PXT[x.s]&&Date.now()-PXT[x.s]<10000?'● PRO':'● LIVE'):'SIM'}${PXERR&&PXPAIR[x.s]&&!(PXT[x.s]&&Date.now()-PXT[x.s]<10000)?html`<span class="text-[#ff7a7c]"> px:${PXERR}</span>`:''}</span></span><span class=${'text-xs num '+cls(ch)}>${ch>=0?'+':''}${ch.toFixed(3)}%</span></div>
-      <div class="flex justify-between text-xs num mt-1"><span class="text-[#ff7a7c]">${b.bid.toFixed(x.d)}</span><span class="text-[#6d7685]">${x.crypto?x.spr.toFixed(x.d)+' spr':(x.spr*(x.d===5?10000:x.d===1?1:x.d===2&&x.s==='XAUUSD'?10:1)).toFixed(x.d===5?1:x.d===1?1:0)+' pip'}</span><span class="text-[#5aa2ff]">${b.ask.toFixed(x.d)}</span></div>
+      <div class="flex justify-between text-xs num mt-1"><span class="text-[#ff7a7c]">${b.bid.toFixed(x.d)}</span><span class="text-[#6d7685]">${x.crypto?x.spr.toFixed(x.d)+' spr':(x.spr*(x.d===5?10000:x.d===3?1000:x.d===1?1:x.d===2&&x.s==='XAUUSD'?10:1)).toFixed(x.d===5?1:x.d===1?1:0)+' pip'}</span><span class="text-[#5aa2ff]">${b.ask.toFixed(x.d)}</span></div>
       <div class="text-[10px] text-[#6d7685] hidden lg:block">${x.n}</div></button>`})}
    </aside>
 
