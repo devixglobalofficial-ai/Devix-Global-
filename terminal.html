@@ -166,7 +166,7 @@ window.DEVIX_CONFIG={
    const a=D.account(id);if(!a||busy>0)return;
    const up={};['pos','pend','hist','al'].forEach(k=>{if(f[k]!==undefined){up[k]=f[k];a[k]=f[k]}});
    if(f.bal!==undefined){a.pnl=f.bal-a.invested;a.bal=f.bal;up.pnl=a.pnl}
-   if(Object.keys(up).length)sb.from('accounts').update(up).eq('id',id).then(()=>{});
+   if(Object.keys(up).length)sb.from('accounts').update(up).eq('id',id).then(()=>{if(up.hist&&a.kind==='real'){clearTimeout(D._ibT);D._ibT=setTimeout(()=>{(D._ibC?Promise.resolve():rpc('ib_claim',{p_code:null}).then(()=>{D._ibC=1})).then(()=>rpc('ib_sync',{})).catch(()=>{})},4000)}});
   },
 
   /* ---- money requests and KYC ---- */
@@ -177,7 +177,8 @@ window.DEVIX_CONFIG={
   adminTx:(id,approve)=>act('admin_tx',{p_id:id,p_approve:approve}),
   adminKyc:(uid,i,v)=>act('admin_kyc',{p_uid:uid,p_idx:i,p_val:v}),
   adminAdjust:(uid,amt)=>act('admin_adjust',{p_uid:uid,p_amt:amt}),
-  adminFreeze:(uid,flag)=>act('admin_freeze',{p_uid:uid,p_flag:flag})
+  adminFreeze:(uid,flag)=>act('admin_freeze',{p_uid:uid,p_flag:flag}),
+  ibRpc:(fn,a)=>rpc(fn,a||{})
  };
 
  D.ready=(async()=>{
@@ -234,6 +235,9 @@ const cls=n=>n>=0?'text-[#2ecc71]':'text-[#ff4d4f]';
    MC = margin call level %, SO = stop-out level %, HOURS = block trading while gold/forex are closed (set false for weekend testing).
    STOPLVL = minimum distance between an order level (SL, TP, pending price) and the market price. */
 const RULES={MC:100,SO:50,HOURS:true};
+/* maximum lots per order grows with the account balance: [balance below this, max lots] */
+const LOT_TIERS=[[100,.1],[500,.5],[1000,1],[5000,3],[10000,5],[Infinity,10]];
+const maxLotsFor=bal=>{for(const [b,m] of LOT_TIERS)if(bal<b)return m;return 10};
 const STOPLVL={GBPUSD:.0003,XAGUSD:.05,XAUUSD:.5,BTCUSD:30,EURUSD:.0003,ETHUSD:2,SOLUSD:.2,BNBUSD:1,XRPUSD:.002};
 const mktOpen=(sym,t=new Date())=>{
  if(!RULES.HOURS||(M[sym]&&M[sym].crypto))return true;
@@ -606,6 +610,38 @@ const ICON={
 const Ic=(k,c)=>html`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" class=${c||''} aria-hidden="true" dangerouslySetInnerHTML=${{__html:ICON[k]}}></svg>`;
 const IN='w-full mt-1 mb-3 bg-[#0b0a10] border border-[#2a2636] rounded-xl px-4 py-3 text-sm';
 const CARD='bg-[#121019] border border-[#221f2e] rounded-2xl';
+
+function Partner({flash}){
+ const [d,setD]=useState(null),[err,setErr]=useState(''),[code,setCode]=useState(''),[amt,setAmt]=useState('');
+ const load=async()=>{try{try{await DVX.ibRpc('ib_claim',{p_code:null})}catch(e){}try{await DVX.ibRpc('ib_sync')}catch(e){}setD(await DVX.ibRpc('ib_me'));setErr('')}catch(e){setErr('Run ib-setup.sql in Supabase first ('+(e.message||e)+')');setD({})}};
+ useEffect(()=>{load()},[]);
+ const go=async(fn,a,ok)=>{try{const r=await DVX.ibRpc(fn,a);if(r&&r.err)return flash(r.err,true);flash(ok);load()}catch(e){flash(e.message||'Failed',true)}};
+ const link=d&&d.code?location.origin+location.pathname.replace(/[^/]*$/,'')+'index.html?ref='+d.code:'';
+ const cp=t=>{try{navigator.clipboard.writeText(t);flash('Copied')}catch(e){flash(t)}};
+ if(!d)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const Box=(l,v,c)=>html`<div class="rounded-xl bg-[#09090d] border border-[#221f2e] p-3"><div class="text-[11px] text-[#6d7685]">${l}</div><div class=${'text-lg num font-semibold '+(c||'')}>${v}</div></div>`;
+ return html`<div class="px-4 pt-4 pb-8 space-y-4"><h1 class="text-xl font-semibold">Partner program</h1>
+  ${err&&html`<div class="text-xs text-[#ff6b6b]">${err}</div>`}
+  ${!d.partner&&!err&&html`<div class=${CARD+' p-4 space-y-3'}><div class="text-sm text-[#cfd6e0]">Invite traders and earn a commission on every trade your clients close on real accounts. Your rate goes up as you get more active clients.</div>
+    <button onClick=${()=>go('ib_apply',{},'Application sent. We will approve it soon.')} class="w-full py-3 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] font-semibold">Become a partner</button>
+    ${!d.linked&&html`<div class="pt-3 border-t border-[#1a1824]"><div class="text-xs text-[#8b95a5] mb-1">Joined through a partner? Enter their code</div><div class="flex gap-2"><input value=${code} onInput=${e=>setCode(e.target.value)} class="flex-1 rounded-lg bg-[#09090d] border border-[#2a2636] px-3 py-2 text-sm" placeholder="Partner code"/><button onClick=${()=>go('ib_claim',{p_code:code},'Linked to your partner')} class="px-4 rounded-lg bg-[#241a45] text-[#b79cff] text-sm">Link</button></div></div>`}</div>`}
+  ${d.partner&&html`<div>
+   ${d.status!=='approved'&&html`<div class="rounded-xl border border-[#6b4f10] bg-[#1d1608] px-4 py-3 text-sm text-[#f5c451] mb-3">${d.status==='blocked'?'Your partner account is blocked. Contact support.':'Waiting for approval. Your code works after approval.'}</div>`}
+   <div class=${CARD+' p-4'}><div class="text-xs text-[#8b95a5]">Your level</div><div class="flex items-end justify-between"><div class="text-2xl font-semibold text-[#d4af37]">${d.level}</div><div class="text-right"><div class="text-xl num font-semibold">$${(+d.rate).toFixed(2)}</div><div class="text-[11px] text-[#6d7685]">per lot</div></div></div>
+    <div class="text-xs text-[#aab3c0] mt-2">${d.active} active client${d.active===1?'':'s'} (traded in the last 30 days)</div>
+    ${d.next_name?html`<div class="mt-2 h-2 rounded bg-[#241a45] overflow-hidden"><div class="h-full bg-[#a78bfa]" style=${'width:'+Math.min(100,Math.round(d.active/d.next_at*100))+'%'}></div></div><div class="text-[11px] text-[#6d7685] mt-1">${d.next_at-d.active} more active client${d.next_at-d.active===1?'':'s'} for ${d.next_name} ($${d.next_rate} per lot)</div>`:html`<div class="text-[11px] text-[#2ecc71] mt-2">Top level reached</div>`}</div>
+   <div class=${CARD+' p-4 mt-3'}><div class="text-xs text-[#8b95a5] mb-1">Your partner code</div><div class="flex items-center justify-between"><span class="text-xl num font-semibold tracking-widest">${d.code}</span><button onClick=${()=>cp(d.code)} class="px-3 py-1.5 rounded-lg bg-[#241a45] text-[#b79cff] text-xs">Copy code</button></div>
+    <div class="mt-2 flex items-center gap-2"><div class="flex-1 text-[11px] text-[#6d7685] break-all">${link}</div><button onClick=${()=>cp(link)} class="px-3 py-1.5 rounded-lg bg-[#241a45] text-[#b79cff] text-xs">Copy link</button></div></div>
+   <div class="grid grid-cols-2 gap-2 mt-3">${Box('Available',DVX.money(+d.available),'text-[#2ecc71]')}${Box('Pending (7 days)',DVX.money(+d.pending),'text-[#f5c451]')}${Box('Paid out',DVX.money(+d.paid))}${Box('Clients',d.clients)}</div>
+   <div class=${CARD+' p-4 mt-3'}><div class="text-sm font-medium mb-2">Withdraw commission to main wallet</div><div class="flex gap-2"><input value=${amt} onInput=${e=>setAmt(e.target.value)} inputmode="decimal" class="flex-1 rounded-lg bg-[#09090d] border border-[#2a2636] px-3 py-2 text-sm" placeholder="Amount (min $10)"/><button onClick=${()=>go('ib_withdraw',{p_amt:parseFloat(amt)||0},'Request sent. Admin will approve it.')} class="px-4 rounded-lg bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-sm font-semibold">Request</button></div></div>
+   <div class=${CARD+' p-4 mt-3'}><div class="text-sm font-medium mb-2">Levels</div>${(d.tiers||[]).map(t=>html`<div key=${t.min_active} class=${'flex justify-between text-sm py-1.5 border-b border-[#1a1824] '+(t.name===d.level?'text-[#d4af37]':'text-[#aab3c0]')}><span>${t.name}</span><span>${t.min_active}+ active clients</span><span class="num">$${t.rate}/lot</span></div>`)}</div>
+   <div class=${CARD+' p-4 mt-3'}><div class="text-sm font-medium mb-2">Your clients</div>${(d.rows||[]).length?d.rows.map((r,i)=>html`<div key=${i} class="flex justify-between text-sm py-1.5 border-b border-[#1a1824]"><span class="min-w-0 truncate">${r.name} <span class=${'text-[10px] '+(r.active?'text-[#2ecc71]':'text-[#6d7685]')}>${r.active?'active':'inactive'}</span></span><span class="num text-[#aab3c0]">${(+r.lots).toFixed(2)} lots · ${DVX.money(+r.earned)}</span></div>`):html`<div class="text-xs text-[#6d7685]">No clients yet. Share your code.</div>`}</div>
+   <div class=${CARD+' p-4 mt-3'}><div class="text-sm font-medium mb-2">Recent commission</div>${(d.recent||[]).length?d.recent.map((r,i)=>html`<div key=${i} class="flex justify-between text-xs py-1.5 border-b border-[#1a1824]"><span>${r.sym} ${(+r.lots).toFixed(2)} lot × $${r.rate}</span><span class="num">${DVX.money(+r.amount)} <span class="text-[#6d7685]">${r.released?'':'pending'}</span></span></div>`):html`<div class="text-xs text-[#6d7685]">Nothing yet.</div>`}</div>
+   ${(d.payouts||[]).length>0&&html`<div class=${CARD+' p-4 mt-3'}><div class="text-sm font-medium mb-2">Payout requests</div>${d.payouts.map((r,i)=>html`<div key=${i} class="flex justify-between text-xs py-1.5 border-b border-[#1a1824]"><span>${r.at}</span><span class="num">${DVX.money(+r.amt)} · ${r.status}</span></div>`)}</div>`}
+   <div class="text-[11px] text-[#6d7685] mt-3">Commission is paid on closed trades of real accounts (0.01 lot or more). It is held for 7 days, and can be reversed if a trade is found to be invalid or abusive. Commission depends on trading volume only, not on how many people you recruit. <a href="partner.html" target="_blank" class="text-[#a78bfa] underline">How the program works</a></div>
+  </div>`}</div>`;
+}
+
 const LAB='text-xs text-[#8b95a5]';
 const PBTN='w-full py-3.5 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-white font-semibold disabled:opacity-40';
 const ErrP=e=>e?html`<p class="text-sm text-[#ff7a7c] mb-3" role="alert">${e}</p>`:null;
@@ -753,7 +789,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
 
  let body;
  if(sub){
-  body=html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button>
+  body=sub==='ib'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Partner} flash=${flash}/></div>`:html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button>
    <${Home} embed=${true} tab=${sub} setTab=${()=>{}} S=${S} acc=${acc} kyc=${kyc} setKyc=${setKyc} onTrade=${()=>{}} onDeposit=${()=>{}} onWithdraw=${()=>{}}/></div>`;
  }else if(tab==='home'){
   body=html`<div class="px-4 pt-4 pb-6">
@@ -788,6 +824,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
    <div class="text-xs tracking-widest text-[#6d7685] mb-2 px-1">MORE</div>
    <div class=${CARD+' divide-y divide-[#1a1824] overflow-hidden mb-5'}>
     ${Row('file','Order history','Closed trades for the selected account',null,()=>setSub('hist'))}
+    ${Row('user','Partner program','Invite traders and earn per lot',null,()=>setSub('ib'))}
     ${Row('tool','Smart trading tools','Position size and pip calculator',null,()=>setSub('tools'))}
     ${Row('out','Log out','Sign out of this device',null,async()=>{await DVX.logout();location.href='index.html'})}</div></div>`;
  }
@@ -907,11 +944,14 @@ function App(){
  const I=M[sym];const {bid,ask}=bidAsk(S.q,sym);
  const px=side==='buy'?ask:bid;
  const req=marginOf(sym,otab==='pending'&&parseFloat(pp)?parseFloat(pp):px,lots);
- const setL=v=>setLots(Math.min(10,Math.max(.01,Math.round(v*100)/100)));
+ const maxL=maxLotsFor(S.bal);
+ const lotErr=()=>lots>maxL+1e-9?'With a balance of '+money(S.bal)+' you can trade up to '+maxL+' lot per order. Reduce the lot size or add funds.':'';
+ const setL=v=>setLots(Math.min(maxL,Math.max(.01,Math.round(v*100)/100)));
  const step=lots>=1?.1:.01;
 
  const place=()=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(side,lots,parseFloat(tp)||null,parseFloat(sl)||null,otab==='market'?'market':okind,parseFloat(pp));return}if(!curId){flash('Choose a trading account first.',true);return}
   if(!tradable(sym)){flash(closedMsg(sym),true);return}
+  if(lotErr()){flash(lotErr(),true);return}
   const t=parseFloat(tp)||null,s=parseFloat(sl)||null;
   if(req>acc.free){flash('Not enough free margin. Deposit funds or reduce the lot size.',true);return}
   if(otab==='market'){
@@ -976,10 +1016,10 @@ function App(){
  const Metric=(l,v,c)=>html`<div class="hidden md:block px-3 text-right"><div class="text-[10px] text-[#6d7685]">${l}</div><div class=${'text-sm num font-medium '+(c||'')}>${v}</div></div>`;
  const th='text-left font-normal text-[#6d7685] px-3 py-1.5 whitespace-nowrap',td='px-3 py-1.5 whitespace-nowrap num';
  const tot=S.pos.length?acc.fl:0;
- const lotCtl=html`<div><label class="text-xs text-[#8b95a5]">Lot size</label><div class="flex mt-1 mb-1"><button onClick=${()=>setL(lots-step)} class="w-10 rounded-l-lg bg-[#2a2636] text-lg">−</button><input type="number" step="0.01" min="0.01" max="10" value=${lots} onChange=${e=>setL(parseFloat(e.target.value)||.01)} class="min-w-0 flex-1 text-center bg-[#09090d] border-y border-[#2a2636] py-2 num"/><button onClick=${()=>setL(lots+step)} class="w-10 rounded-r-lg bg-[#2a2636] text-lg">+</button></div><div class="flex gap-1 mb-3">${[.01,.1,1,5,10].map(v=>html`<button key=${v} onClick=${()=>setL(v)} class="flex-1 text-[11px] py-1 rounded bg-[#1a1824] text-[#aab3c0]">${v}</button>`)}</div></div>`;
+ const lotCtl=html`<div><label class="text-xs text-[#8b95a5]">Lot size</label><div class="flex mt-1 mb-1"><button onClick=${()=>setL(lots-step)} class="w-10 rounded-l-lg bg-[#2a2636] text-lg">−</button><input type="number" step="0.01" min="0.01" max=${maxL} value=${lots} onChange=${e=>setL(parseFloat(e.target.value)||.01)} class="min-w-0 flex-1 text-center bg-[#09090d] border-y border-[#2a2636] py-2 num"/><button onClick=${()=>setL(lots+step)} class="w-10 rounded-r-lg bg-[#2a2636] text-lg">+</button></div><div class="flex gap-1 mb-3">${[.01,.1,1,5,10].map(v=>html`<button key=${v} onClick=${()=>setL(v)} class="flex-1 text-[11px] py-1 rounded bg-[#1a1824] text-[#aab3c0]">${v}</button>`)}</div></div><div class="text-[11px] text-[#6d7685] -mt-2 mb-3">Max per order for your balance: ${maxL} lot</div>`;
  const bar=html`<div class="shrink-0 flex flex-wrap gap-x-6 gap-y-1 px-3 py-1.5 bg-[#0e0d14] border-t border-[#1a1824] text-xs num">${[['Balance',money(S.bal)],['Equity',money(acc.eq)],['Margin',money(acc.mg)],['Free margin',money(acc.free)],['Margin level',acc.lvl==null?'—':acc.lvl.toFixed(2)+'%']].map(([l,v])=>html`<span key=${l}><span class="text-[#6d7685]">${l} </span>${v}</span>`)}${acc.lvl!=null&&acc.lvl<RULES.MC&&html`<span class="text-[#ff4d4f] font-semibold">Margin call · stop-out at ${RULES.SO}%</span>`}<span><span class="text-[#6d7685]">Total floating P/L </span><b class=${cls(acc.fl)}>${money(acc.fl)}</b></span></div>`;
- const rAmt=S.bal*(parseFloat(rk)||0)/100,pips=parseFloat(rp)||0,rawL=pips>0?rAmt/(pips*pipVal(sym)):0,rLots=Math.min(10,Math.max(.01,Math.floor(rawL*100)/100)),slPx=px-(side==='buy'?1:-1)*pips*PIP[sym];
- const quick=sd=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(sd,lots,null,null);return}if(!curId){flash('Choose a trading account first.',true);return}if(!tradable(sym)){flash(closedMsg(sym),true);return}const pxx=sd==='buy'?ask:bid;if(marginOf(sym,pxx,lots)>acc.free){flash('Not enough free margin. Reduce the lot size.',true);return}
+ const rAmt=S.bal*(parseFloat(rk)||0)/100,pips=parseFloat(rp)||0,rawL=pips>0?rAmt/(pips*pipVal(sym)):0,rLots=Math.min(maxL,Math.max(.01,Math.floor(rawL*100)/100)),slPx=px-(side==='buy'?1:-1)*pips*PIP[sym];
+ const quick=sd=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(sd,lots,null,null);return}if(!curId){flash('Choose a trading account first.',true);return}if(!tradable(sym)){flash(closedMsg(sym),true);return}if(lotErr()){flash(lotErr(),true);return}const pxx=sd==='buy'?ask:bid;if(marginOf(sym,pxx,lots)>acc.free){flash('Not enough free margin. Reduce the lot size.',true);return}
   setS(x=>({...x,pos:[{id:uid(),sym,side:sd,lots,entry:pxx,tp:null,sl:null,time:tm()},...x.pos]}));flash(`${sd==='buy'?'Buy':'Sell'} ${lots.toFixed(2)} ${sym} opened at ${pxx.toFixed(I.d)}`);setTab('pos')};
  const tabs=[['pos','Open positions',S.pos.length],['pend','Pending orders',S.pend.length],['hist','Closed history',S.hist.length],['al','Alerts',S.al.length],...(mt5&&mt5.linked?[['mt5','MT5 account',(mt5.positions||[]).length+(mt5.orders||[]).length]]:[])];
 
