@@ -210,11 +210,15 @@ if(!U0||U0.role==='admin'){location.replace(U0?'admin.html':'index.html')}
 const U=U0||{id:'x',name:'',acct:'000000',bal:0,kyc:[0,0,0],pos:[],pend:[],hist:[],al:[],rev:0};
 const SYMS=[
  {s:'XAUUSD',n:'Gold',p:2650.42,d:2,spr:.35,c:100,lev:500,vol:.0004,tv:'OANDA:XAUUSD'},
- {s:'BTCUSD',n:'Bitcoin',p:97250.5,d:2,spr:18,c:1,lev:500,vol:.0007,tv:'BITSTAMP:BTCUSD'},
- {s:'EURUSD',n:'Euro / US Dollar',p:1.0842,d:5,spr:.00012,c:100000,lev:500,vol:.00004,tv:'OANDA:EURUSD'}
+ {s:'BTCUSD',n:'Bitcoin',p:97250.5,d:2,spr:18,c:1,lev:500,vol:.0007,tv:'BITSTAMP:BTCUSD',crypto:1},
+ {s:'EURUSD',n:'Euro / US Dollar',p:1.0842,d:5,spr:.00012,c:100000,lev:500,vol:.00004,tv:'OANDA:EURUSD'},
+ {s:'ETHUSD',n:'Ethereum',p:3500,d:2,spr:1,c:1,lev:500,vol:.0009,tv:'BINANCE:ETHUSDT',crypto:1},
+ {s:'SOLUSD',n:'Solana',p:180,d:2,spr:.08,c:1,lev:500,vol:.0012,tv:'BINANCE:SOLUSDT',crypto:1},
+ {s:'BNBUSD',n:'BNB',p:700,d:2,spr:.5,c:1,lev:500,vol:.0008,tv:'BINANCE:BNBUSDT',crypto:1},
+ {s:'XRPUSD',n:'XRP',p:2.2,d:4,spr:.0006,c:100,lev:500,vol:.0012,tv:'BINANCE:XRPUSDT',crypto:1}
 ];
 const M=Object.fromEntries(SYMS.map(x=>[x.s,x]));
-const PIP={XAUUSD:.1,BTCUSD:1,EURUSD:.0001};const pipVal=k=>PIP[k]*M[k].c;
+const PIP={XAUUSD:.1,BTCUSD:1,EURUSD:.0001,ETHUSD:.1,SOLUSD:.01,BNBUSD:.1,XRPUSD:.0001};const pipVal=k=>PIP[k]*M[k].c;
 const mk=()=>Object.fromEntries(SYMS.map(x=>[x.s,{mid:x.p,open:x.p,h:[x.p]}]));
 const bidAsk=(q,k)=>({bid:q[k].mid-M[k].spr/2,ask:q[k].mid+M[k].spr/2});
 const money=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -228,9 +232,9 @@ const cls=n=>n>=0?'text-[#2ecc71]':'text-[#ff4d4f]';
    MC = margin call level %, SO = stop-out level %, HOURS = block trading while gold/forex are closed (set false for weekend testing).
    STOPLVL = minimum distance between an order level (SL, TP, pending price) and the market price. */
 const RULES={MC:100,SO:50,HOURS:true};
-const STOPLVL={XAUUSD:.5,BTCUSD:30,EURUSD:.0003};
+const STOPLVL={XAUUSD:.5,BTCUSD:30,EURUSD:.0003,ETHUSD:2,SOLUSD:.2,BNBUSD:1,XRPUSD:.002};
 const mktOpen=(sym,t=new Date())=>{
- if(!RULES.HOURS||sym==='BTCUSD')return true;
+ if(!RULES.HOURS||(M[sym]&&M[sym].crypto))return true;
  const d=t.getUTCDay(),h=t.getUTCHours()+t.getUTCMinutes()/60;
  return !(d===6||(d===5&&h>=22)||(d===0&&h<22));
 };
@@ -263,7 +267,7 @@ const CD={};
 /* ---- live market feed: Binance public data, no API key ----
    BTCUSD <- BTCUSDT, XAUUSD <- PAXGUSDT (gold-backed token, tracks spot gold), EURUSD <- EURUSDT.
    */
-const FEED={BTCUSD:'BTCUSDT',XAUUSD:'PAXGUSDT',EURUSD:'EURUSDT'};
+const FEED={BTCUSD:'BTCUSDT',XAUUSD:'PAXGUSDT',EURUSD:'EURUSDT',ETHUSD:'ETHUSDT',SOLUSD:'SOLUSDT',BNBUSD:'BNBUSDT',XRPUSD:'XRPUSDT'};
 const LIVE={},LIVE_T={},HOPEN={},CDV={},HLOAD={};
 const isLive=k=>LIVE[k]!=null&&Date.now()-LIVE_T[k]<15000;
 const KLI={60:'1m',300:'5m',900:'15m',3600:'1h',14400:'4h',86400:'1d'};
@@ -289,14 +293,27 @@ function startFeed(){
  const poll=()=>{if(document.hidden)return;if(Object.keys(FEED).every(k=>isLive(k)&&Date.now()-LIVE_T[k]<4000))return;
   bfetch('/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify(Object.values(FEED)))).then(a=>{a.forEach(x=>set(back[x.symbol],parseFloat(x.price)))}).catch(()=>{})};
  setInterval(poll,2000);poll();
- /* price relay: our server holds ONE provider connection and broadcasts to every logged-in terminal (Supabase Realtime) */
- const relayStart=()=>{try{const c=window.DVX&&DVX.client&&DVX.client();if(!c)return;
-  c.channel('prices',{config:{private:true}}).on('broadcast',{event:'tick'},m=>{const p=m&&m.payload;if(!p)return;
-   const ag=p.ages||{};let any=false;
-   ['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(!(p[k]>0))return;any=true;
-    if((ag[k]||0)<=15000){set(k,p[k],true);ANC[k]=0;return}              /* fresh stream: use the price as is */
-    if(RAW[k]>0&&RP[k]!==p[k]){const first=BASIS[k]===undefined;RP[k]=p[k];BASIS[k]=p[k]-RAW[k];ANC[k]=Date.now();if(first)basisFirst(k);set(k,RAW[k],false)}  /* slow feed (free plan): new anchor, Binance keeps it moving */
-   });if(any)RELAYT=Date.now()}).subscribe()}catch(e){}};
+ /* price relay: our server holds ONE provider connection and sends the price to every logged-in terminal.
+    Preferred: our own WebSocket (CFG.relayWs). Otherwise: Supabase Realtime broadcast. */
+ const onTick=p=>{if(!p)return;
+  const ag=p.ages||{};let any=false;
+  ['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(!(p[k]>0))return;any=true;
+   if((ag[k]||0)<=15000){set(k,p[k],true);ANC[k]=0;return}              /* fresh stream: use the price as is */
+   if(RAW[k]>0&&RP[k]!==p[k]){const first=BASIS[k]===undefined;RP[k]=p[k];BASIS[k]=p[k]-RAW[k];ANC[k]=Date.now();if(first)basisFirst(k);set(k,RAW[k],false)}  /* slow feed (free plan): new anchor, Binance keeps it moving */
+  });if(any)RELAYT=Date.now()};
+ let relayWs=null,rwTry=0,rwTimer=null;
+ const relayWsStart=()=>{clearTimeout(rwTimer);let tok=null;
+  Promise.resolve(window.DVX&&DVX.token&&DVX.token()).then(t=>{tok=t;if(!tok)return;
+   const w=new WebSocket(CFG.relayWs);relayWs=w;
+   w.onopen=()=>{rwTry=0;w.send(JSON.stringify({auth:tok}))};
+   w.onmessage=e=>{try{const m=JSON.parse(e.data);if(m&&m.t)onTick(m)}catch(_){}};
+   w.onclose=()=>{relayWs=null;rwTimer=setTimeout(relayWsStart,Math.min(30000,1500*++rwTry))};
+   w.onerror=()=>{try{w.close()}catch(_){}};
+  }).catch(()=>{rwTimer=setTimeout(relayWsStart,5000)})};
+ const relayStart=()=>{try{
+  if(CFG.relayWs){relayWsStart();return}
+  const c=window.DVX&&DVX.client&&DVX.client();if(!c)return;
+  c.channel('prices',{config:{private:true}}).on('broadcast',{event:'tick'},m=>onTick(m&&m.payload)).subscribe()}catch(e){}};
  Promise.resolve(window.DVX&&DVX.ready).then(()=>{if(window.DVX&&DVX.me&&DVX.me())relayStart()}).catch(()=>{});
  const pxPoll=()=>{if(!PX||document.hidden||Date.now()<pxNext||Date.now()-RELAYT<10000)return;
   fetch(PX,{headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key}}).then(x=>{if(!x.ok){PXERR=String(x.status);throw 0}return x.json()}).then(j=>{pxFail=0;PXERR='';['XAUUSD','EURUSD','BTCUSD'].forEach(k=>{if(j[k]>0)set(k,j[k],true)})}).catch(()=>{if(!PXERR)PXERR='net';if(++pxFail>=3){pxFail=0;pxNext=Date.now()+60000}})};
@@ -516,7 +533,7 @@ function Home({S,acc,kyc,setKyc,tab:t,setTab,onTrade,onDeposit,onWithdraw,embed}
    <div class=${card+' !p-0 overflow-x-auto text-xs'}>${txs.length?html`<table class="w-full"><thead><tr><th class=${th}>Date</th><th class=${th}>ID</th><th class=${th}>Type</th><th class=${th}>Method</th><th class=${th}>Amount</th><th class=${th}>Status</th></tr></thead><tbody>${txs.map(x=>html`<tr key=${x.id} class="border-t border-[#1a1824]"><td class=${td}>${x.time}</td><td class=${td}>${x.ref}</td><td class=${td}>${x.type}</td><td class=${td}>${x.method}</td><td class=${td+' font-semibold '+cls(x.amt)}>${x.amt>=0?'+':''}${money(x.amt)}</td><td class=${td}>${badge(x.status)}</td></tr>`)}</tbody></table>`:empty('No transactions match these filters.')}</div>`}
   ${t==='hist'&&hv==='Orders'&&html`<h1 class="text-xl font-semibold mb-2">Order and transaction history</h1><div class="mb-3">${Pills(['Transactions','Orders'],hv,setHv)}</div><div class="flex flex-wrap gap-4 mb-3">${Pills(['All','Profit','Loss'],rf,setRf)}${Pills(['All',...SYMS.map(x=>x.s)],yf,setYf)}</div>
    <div class=${card+' !p-0 overflow-x-auto text-xs'}>${ords.length?html`<table class="w-full"><thead><tr><th class=${th}>Closed</th><th class=${th}>Order ID</th><th class=${th}>Symbol</th><th class=${th}>Type</th><th class=${th}>Lots</th><th class=${th}>Entry</th><th class=${th}>Exit</th><th class=${th}>Closed by</th><th class=${th}>P/L</th></tr></thead><tbody>${ords.map(p=>html`<tr key=${p.id} class="border-t border-[#1a1824]"><td class=${td}>${p.closed}</td><td class=${td}>#${p.id.slice(-6).toUpperCase()}</td><td class=${td}>${p.sym}</td><td class=${td}>${p.side==='buy'?'Buy':'Sell'}</td><td class=${td}>${p.lots.toFixed(2)}</td><td class=${td}>${p.entry.toFixed(M[p.sym].d)}</td><td class=${td}>${p.exit.toFixed(M[p.sym].d)}</td><td class=${td}>${p.why}</td><td class=${td+' font-semibold '+cls(p.pnl)}>${p.pnl>=0?'+':''}${money(p.pnl)}</td></tr>`)}</tbody></table>`:empty(S.hist.length?'No orders match these filters.':'No closed trades yet. Open the terminal, place a trade and close it.')}</div>`}
-  ${t==='kyc'&&html`<div class="flex items-center gap-3 mb-1"><h1 class="text-xl font-semibold">KYC verification</h1>${badge(kst)}</div><p class="text-sm text-[#8b95a5] mb-4">Complete the three steps in order. Your documents are uploaded privately and only the Devix team can open them for verification.</p>
+  ${t==='kyc'&&html`<div class="flex items-center gap-3 mb-1"><h1 class="text-xl font-semibold">KYC verification</h1>${badge(kst)}</div><p class="text-sm text-[#8b95a5] mb-4">Complete the three steps in order. Your documents are uploaded privately and only the Devix team can open them for verification. See the <a href="privacy.html" target="_blank" rel="noopener" class="underline text-[#b79cff]">Privacy Policy</a>.</p>
    <div class="flex items-center mb-5">${steps.map((s,i)=>html`<div key=${i} class="flex items-center flex-1 last:flex-none"><div class=${'w-8 h-8 rounded-full grid place-items-center text-sm font-semibold '+(kyc[i]===2?'bg-[#2ecc71] text-black':kyc[i]===1?'bg-[#ffb020] text-black':'bg-[#2a2636] text-[#aab3c0]')}>${kyc[i]===2?'✓':i+1}</div>${i<2&&html`<div class=${'flex-1 h-0.5 mx-2 '+(kyc[i]===2?'bg-[#2ecc71]':'bg-[#2a2636]')}></div>`}</div>`)}</div>
    <div class="space-y-3">${steps.map(([ti,ds],i)=>{const on=i===0||kyc[i-1]===2,st=kyc[i];return html`<div key=${i} class=${card+(on?'':' opacity-50')}>
     <div class="flex items-center gap-3"><div class="flex-1"><div class="font-medium">${i+1}. ${ti}</div><div class="text-xs text-[#8b95a5]">${ds}</div></div>${badge(st===2?'Verified':st===1?'Under review':on?'Pending':'Locked')}</div>
@@ -949,7 +966,7 @@ function App(){
     ${SYMS.map(x=>{const b=bidAsk(S.q,x.s);const ch=(S.q[x.s].mid/S.q[x.s].open-1)*100;
      return html`<button key=${x.s} onClick=${()=>{setSym(x.s);setMtab('chart')}} class=${'shrink-0 w-full text-left px-3 py-3 lg:py-2.5 border-b border-[#1a1824] lg:border-b-0 lg:border-l-2 '+(sym===x.s?'bg-[#171520] border-[#8b5cf6]':'border-transparent hover:bg-[#171520]')}>
       <div class="flex justify-between"><span class="font-medium text-sm">${x.s}<span class=${'ml-1.5 text-[9px] '+(S.q[x.s].live?'text-[#2ecc71]':'text-[#6d7685]')}>${S.q[x.s].live?(RELAYT&&Date.now()-RELAYT<10000&&((PXT[x.s]&&Date.now()-PXT[x.s]<10000)||(ANC[x.s]&&Date.now()-ANC[x.s]<1200000))?'● RELAY':PXT[x.s]&&Date.now()-PXT[x.s]<10000?'● PRO':'● LIVE'):'SIM'}${PXERR&&PXPAIR[x.s]&&!(PXT[x.s]&&Date.now()-PXT[x.s]<10000)?html`<span class="text-[#ff7a7c]"> px:${PXERR}</span>`:''}</span></span><span class=${'text-xs num '+cls(ch)}>${ch>=0?'+':''}${ch.toFixed(3)}%</span></div>
-      <div class="flex justify-between text-xs num mt-1"><span class="text-[#ff7a7c]">${b.bid.toFixed(x.d)}</span><span class="text-[#6d7685]">${(x.spr*(x.d===5?10000:x.d===1?1:x.d===2&&x.s==='XAUUSD'?10:1)).toFixed(x.d===5?1:x.d===1?1:0)} pip</span><span class="text-[#5aa2ff]">${b.ask.toFixed(x.d)}</span></div>
+      <div class="flex justify-between text-xs num mt-1"><span class="text-[#ff7a7c]">${b.bid.toFixed(x.d)}</span><span class="text-[#6d7685]">${x.crypto?x.spr.toFixed(x.d)+' spr':(x.spr*(x.d===5?10000:x.d===1?1:x.d===2&&x.s==='XAUUSD'?10:1)).toFixed(x.d===5?1:x.d===1?1:0)+' pip'}</span><span class="text-[#5aa2ff]">${b.ask.toFixed(x.d)}</span></div>
       <div class="text-[10px] text-[#6d7685] hidden lg:block">${x.n}</div></button>`})}
    </aside>
 
@@ -1022,6 +1039,7 @@ function App(){
      <div class="flex justify-between"><span class="text-[#8b95a5]">Leverage</span><span>1:${CURLEV}</span></div></div>`}
     ${mode==='regular'&&html`<button disabled=${kill} onClick=${place} class=${'w-full py-3.5 rounded-lg font-semibold text-white disabled:opacity-40 '+(side==='buy'?'bg-[#2f7cf6] hover:bg-[#4a8ff8]':'bg-[#ff4d4f] hover:bg-[#ff6668]')}>${otab==='market'?(side==='buy'?'Buy':'Sell')+' '+lots.toFixed(2)+' '+sym+' at market':'Place '+(side==='buy'?'buy':'sell')+' '+okind+' order'}</button>`}
     ${mode!=='risk'&&html`<a href="terms.html" target="_blank" rel="noopener" class="block text-center text-[11px] text-[#6d7685] underline mt-3">General Business Terms</a>`}
+    ${mode!=='risk'&&html`<a href="privacy.html" target="_blank" rel="noopener" class="block text-center text-[11px] text-[#6d7685] underline mt-1">Privacy Policy</a>`}
    </aside>
   </div>
   <nav class="lg:hidden shrink-0 flex h-14 border-t border-[#1a1824] bg-[#0b0a10] z-40" aria-label="Terminal">${[['chart','Chart','M3 20V10M9 20V4M15 20v-8M21 20V7'],['markets','Markets','M4 6h16M4 12h16M4 18h16'],['trade','Trade','M7 4v16m0 0l-3-3m3 3l3-3M17 20V4m0 0l-3 3m3-3l3 3'],['portfolio','Portfolio','M4 8h16v11H4zM9 8V5h6v3']].map(([k,l,d])=>html`<button key=${k} onClick=${()=>setMtab(k)} class=${'flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] '+(mtab===k?'text-[#b79cff]':'text-[#8b95a5]')}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d=${d}/></svg>${l}</button>`)}</nav></div>
