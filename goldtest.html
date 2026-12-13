@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gold price test - Devix Capital</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#09090d;color:#d5dae3;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px;max-width:720px;margin:0 auto}
+h1{font-size:20px;margin:6px 0 4px;color:#fff}p{color:#8b95a5;margin:4px 0 12px;font-size:13px}
+.c{background:#121019;border:1px solid #221f2e;border-radius:12px;padding:12px 14px;margin:10px 0}
+.r{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 0;border-bottom:1px solid #1a1824}.r:last-child{border:0}
+.n{font-size:12px;color:#8b95a5}.v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;color:#fff}.d{font-size:12px;font-variant-numeric:tabular-nums}
+.e{color:#ff9a9b;font-size:12px}.up{color:#2ecc71}.dn{color:#ff7a7c}
+input{width:100%;background:#09090d;border:1px solid #2a2636;border-radius:10px;padding:10px 12px;color:#fff;font-size:16px;margin:6px 0}
+button{background:#d4af37;color:#000;border:0;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px;margin:4px 6px 4px 0}
+button.g{background:#2a2636;color:#fff}
+table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}th,td{padding:5px 6px;text-align:right;border-bottom:1px solid #1a1824}th{color:#6d7685;font-weight:500}th:first-child,td:first-child{text-align:left}
+</style></head><body>
+<h1>Gold price test</h1>
+<p>Compares three gold prices side by side. Open a trusted live gold price (your broker app or a gold price website) next to this page, type that price below, then press <b>Save sample</b> a few times over a few minutes. Press <b>Copy results</b> and paste them in the chat.</p>
+<div class="c" id="box"></div>
+<div class="c"><div class="n">Trusted reference price (XAU/USD, from your own source)</div>
+<input id="ref" type="number" step="0.01" inputmode="decimal" placeholder="example: 2650.40">
+<button id="save">Save sample</button><button class="g" id="copy">Copy results</button><button class="g" id="clr">Clear</button></div>
+<div class="c"><table id="tb"><thead><tr><th>Time</th><th>Ref</th><th>PAXG</th><th>XAUUSDT</th><th>TD</th></tr></thead><tbody></tbody></table><div id="sum" class="n" style="margin-top:8px"></div></div>
+<p>Notes: PAXG is a gold-backed token on Binance spot. XAUUSDT is Binance's gold perpetual futures contract. TD is the Twelve Data price through your own price proxy (refreshes every 30 seconds to save credits, and on the free plan may be a few minutes old). Gold markets are closed from Friday 22:00 to Sunday 22:00 UTC, so on weekends all numbers can be stale.</p>
+<script src="devix-config.js"></script>
+<script>
+var S={paxg:null,fut:null,td:null},E={},SAMP=[];
+function g(u,o){return fetch(u,o).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})}
+function mid(j){return (parseFloat(j.bidPrice)+parseFloat(j.askPrice))/2}
+function getP(){g('https://data-api.binance.vision/api/v3/ticker/bookTicker?symbol=PAXGUSDT').then(function(j){S.paxg=mid(j);E.paxg=''}).catch(function(e){E.paxg=String(e.message||e)})}
+function getF(){g('https://fapi.binance.com/fapi/v1/ticker/bookTicker?symbol=XAUUSDT').then(function(j){S.fut=mid(j);E.fut=''}).catch(function(e){E.fut=String(e.message||e)+' (futures endpoint blocked or symbol missing)'})}
+function getT(){var C=window.DEVIX_CONFIG||{};if(!C.url){E.td='no devix-config.js';return}
+ g(C.url+'/functions/v1/prices',{headers:{apikey:C.key,Authorization:'Bearer '+C.key}}).then(function(j){S.td=j.XAUUSD>0?+j.XAUUSD:null;E.td=S.td?'':'no gold price returned'}).catch(function(e){E.td=String(e.message||e)})}
+function f(x){return x==null?'--':x.toFixed(2)}
+function df(x,r){if(x==null||!(r>0))return '';var d=x-r;return '<span class="d '+(d>=0?'up':'dn')+'">'+(d>=0?'+':'')+d.toFixed(2)+' vs ref</span>'}
+function draw(){var r=parseFloat(document.getElementById('ref').value);
+ var rows=[['PAXG (Binance spot)','paxg'],['XAUUSDT (Binance futures)','fut'],['Twelve Data (via your proxy)','td']];
+ document.getElementById('box').innerHTML=rows.map(function(a){var k=a[1];return '<div class="r"><div><div class="n">'+a[0]+'</div>'+(E[k]?'<div class="e">'+E[k]+'</div>':'')+'</div><div style="text-align:right"><div class="v">'+f(S[k])+'</div>'+df(S[k],r)+'</div></div>'}).join('')}
+function table(){var tb=document.querySelector('#tb tbody');tb.innerHTML=SAMP.map(function(s){return '<tr><td>'+s.t+'</td><td>'+f(s.r)+'</td><td>'+f(s.p)+'</td><td>'+f(s.f)+'</td><td>'+f(s.d)+'</td></tr>'}).join('');
+ function st(k){var a=SAMP.filter(function(s){return s[k]!=null&&s.r>0}).map(function(s){return s[k]-s.r});if(!a.length)return '--';var m=a.reduce(function(x,y){return x+y},0)/a.length,mx=Math.max.apply(null,a.map(Math.abs));return 'avg '+(m>=0?'+':'')+m.toFixed(2)+', worst '+mx.toFixed(2)}
+ document.getElementById('sum').innerHTML=SAMP.length?'Difference from reference ('+SAMP.length+' samples) - PAXG: '+st('p')+' | XAUUSDT: '+st('f')+' | TD: '+st('d'):''}
+document.getElementById('save').onclick=function(){var r=parseFloat(document.getElementById('ref').value);if(!(r>0)){alert('Type the trusted reference price first.');return}
+ SAMP.push({t:new Date().toLocaleTimeString('en-GB'),r:r,p:S.paxg,f:S.fut,d:S.td});table()};
+document.getElementById('clr').onclick=function(){SAMP=[];table()};
+document.getElementById('copy').onclick=function(){var s='time,ref,paxg,xauusdt,twelvedata\n'+SAMP.map(function(x){return [x.t,x.r,x.p,x.f,x.d].join(',')}).join('\n');
+ (navigator.clipboard?navigator.clipboard.writeText(s):Promise.reject()).then(function(){alert('Copied')}).catch(function(){prompt('Copy this',s)})};
+getP();getF();getT();setInterval(getP,2000);setInterval(getF,2000);setInterval(getT,30000);setInterval(draw,500);document.getElementById('ref').oninput=draw;
+</script></body></html>
