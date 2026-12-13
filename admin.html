@@ -174,7 +174,8 @@ window.DEVIX_CONFIG={
   adminTx:(id,approve)=>act('admin_tx',{p_id:id,p_approve:approve}),
   adminKyc:(uid,i,v)=>act('admin_kyc',{p_uid:uid,p_idx:i,p_val:v}),
   adminAdjust:(uid,amt)=>act('admin_adjust',{p_uid:uid,p_amt:amt}),
-  adminFreeze:(uid,flag)=>act('admin_freeze',{p_uid:uid,p_flag:flag})
+  adminFreeze:(uid,flag)=>act('admin_freeze',{p_uid:uid,p_flag:flag}),
+  ibRpc:(fn,a)=>rpc(fn,a||{})
  };
 
  D.ready=(async()=>{
@@ -234,6 +235,31 @@ function Gate({done}){
 /* Testing: set to true before launch (and run admin-2fa-on.sql) */
 const ADMIN_2FA=false;
 function Root(){const [,t]=useState(0);return (!ADMIN_2FA||DVX.aal()==='aal2')?html`<${App}/>`:html`<${Gate} done=${()=>t(n=>n+1)}/>`}
+
+
+function IBAdmin({flash}){
+ const TblI=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
+ const EmptyI=t=>html`<div class="p-6 text-center text-sm text-[#6d7685]">${t}</div>`;
+ const [d,setD]=useState(null),[tiers,setTiers]=useState([]),[ed,setEd]=useState({});
+ const load=async()=>{try{setD(await DVX.ibRpc('admin_ib_list'));const r=await DVX.client().from('ib_tiers').select('*').order('min_active');setTiers(r.data||[])}catch(e){flash('Run ib-setup.sql first ('+(e.message||e)+')');setD({partners:[],ledger:[],payouts:[]})}};
+ useEffect(()=>{load()},[]);
+ const run=async(fn,a,ok)=>{try{await DVX.ibRpc(fn,a);flash(ok);load()}catch(e){flash(e.message||'Failed')}};
+ const saveT=async t=>{const v=parseFloat(ed[t.min_active]);if(!(v>=0&&v<=10))return flash('Rate must be 0 to 10');const r=await DVX.client().from('ib_tiers').update({rate:v}).eq('min_active',t.min_active);if(r.error)return flash(r.error.message);flash('Level rate saved');load()};
+ if(!d)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const pay=(d.payouts||[]).filter(p=>p.status==='Processing');
+ return html`<div><h1 class="text-xl font-semibold mb-1">IB / Partners</h1><p class="text-sm text-[#8b95a5] mb-4">Single level (IB to client). Rate per lot is set by the level (active clients in the last 30 days). Commission is held 7 days.</p>
+  <h2 class="font-semibold mb-2">Levels</h2>
+  <div class="rounded-xl bg-[#121019] border border-[#2a2636] p-3 mb-5 space-y-2">${tiers.map(t=>html`<div key=${t.min_active} class="flex items-center gap-3 text-sm"><span class="w-24">${t.name}</span><span class="w-36 text-[#8b95a5]">${t.min_active}+ active clients</span><span>$</span><input value=${ed[t.min_active]!==undefined?ed[t.min_active]:t.rate} onInput=${e=>setEd({...ed,[t.min_active]:e.target.value})} class="w-20 rounded bg-[#09090d] border border-[#2a2636] px-2 py-1 num"/><span class="text-[#6d7685]">per lot</span><button onClick=${()=>saveT(t)} class="px-3 py-1 rounded bg-[#241a45] text-[#b79cff] text-xs">Save</button></div>`)}</div>
+  <h2 class="font-semibold mb-2">Payout requests ${pay.length?'('+pay.length+')':''}</h2>
+  ${pay.length?TblI(['Partner','Amount','Date',''],pay.map(p=>html`<tr key=${p.id} class="border-t border-[#1a1824]"><td class=${td}>${p.name} <span class="text-[#6d7685]">${p.email}</span></td><td class=${td}>${money(+p.amt)}</td><td class=${td}>${p.at}</td><td class=${td}><button onClick=${()=>run('admin_ib_payout',{p_id:p.id,p_approve:true},'Paid to wallet')} class="px-2 py-1 rounded bg-[#2ecc71]/20 text-[#2ecc71] text-xs mr-2">Approve</button><button onClick=${()=>run('admin_ib_payout',{p_id:p.id,p_approve:false},'Rejected')} class="px-2 py-1 rounded bg-[#ff4d4f]/20 text-[#ff6b6b] text-xs">Reject</button></td></tr>`)):EmptyI('No payout requests')}
+  <h2 class="font-semibold mt-5 mb-2">Partners</h2>
+  ${(d.partners||[]).length?TblI(['Partner','Code','Status','Level','Active','Clients','Lots','Earned','Custom rate',''],d.partners.map(p=>html`<tr key=${p.uid} class="border-t border-[#1a1824]"><td class=${td}>${p.name} <span class="text-[#6d7685]">${p.email}</span></td><td class=${td}>${p.code}</td><td class=${td}>${p.status}</td><td class=${td}>${p.level}</td><td class=${td}>${p.active}</td><td class=${td}>${p.clients}</td><td class=${td}>${(+p.lots).toFixed(2)}</td><td class=${td}>${money(+p.earned)}</td>
+   <td class=${td}><input value=${ed['r'+p.uid]!==undefined?ed['r'+p.uid]:(p.rate_override==null?'':p.rate_override)} placeholder="auto" onInput=${e=>setEd({...ed,['r'+p.uid]:e.target.value})} class="w-16 rounded bg-[#09090d] border border-[#2a2636] px-2 py-1 num"/></td>
+   <td class=${td}>${['approved','blocked','pending'].filter(s=>s!==p.status).map(s=>html`<button key=${s} onClick=${()=>{const v=ed['r'+p.uid];const r=v===undefined?p.rate_override:(v===''?null:parseFloat(v));if(r!=null&&!(r>=0&&r<=10))return flash('Rate 0 to 10');run('admin_ib_set',{p_uid:p.uid,p_status:s,p_rate:r},'Partner '+s)}} class="px-2 py-1 rounded bg-[#241a45] text-[#b79cff] text-xs mr-1">${s==='approved'?'Approve':s==='blocked'?'Block':'Set pending'}</button>`)}<button onClick=${()=>{const v=ed['r'+p.uid];const r=v===undefined||v===''?null:parseFloat(v);run('admin_ib_set',{p_uid:p.uid,p_status:p.status,p_rate:r},'Rate saved')}} class="px-2 py-1 rounded bg-[#2a2636] text-xs">Save rate</button></td></tr>`)):EmptyI('No partners yet')}
+  <h2 class="font-semibold mt-5 mb-2">Commission ledger (latest 200)</h2>
+  ${(d.ledger||[]).length?TblI(['Time','Partner','Client','Symbol','Lots','Rate','Amount','Status',''],d.ledger.map(g=>html`<tr key=${g.id} class="border-t border-[#1a1824]"><td class=${td}>${g.at}</td><td class=${td}>${g.ib}</td><td class=${td}>${g.client}</td><td class=${td}>${g.sym}</td><td class=${td}>${(+g.lots).toFixed(2)}</td><td class=${td}>$${g.rate}</td><td class=${td}>${money(+g.amount)}</td><td class=${td}>${g.status}</td><td class=${td}>${g.status==='ok'&&html`<button onClick=${()=>{if(confirm('Reverse this commission?'))run('admin_ib_reverse',{p_id:g.id},'Reversed')}} class="px-2 py-1 rounded bg-[#ff4d4f]/20 text-[#ff6b6b] text-xs">Reverse</button>`}</td></tr>`)):EmptyI('No commission yet')}
+ </div>`;
+}
 
 function DepQR({flash}){
  const [rows,setRows]=useState(null),[kind,setKind]=useState('crypto'),[net,setNet]=useState(''),[addr,setAddr]=useState(''),[note,setNote]=useState(''),[img,setImg]=useState(''),[eid,setEid]=useState(null),[busy,setBusy]=useState(false),[bd,setBd]=useState({holder:'',ifsc:'',upi:''});
@@ -303,7 +329,7 @@ function App(){
  const Empty=t=>html`<div class="p-8 text-center text-sm text-[#6d7685]">${t}</div>`;
  const Tbl=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
- const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['audit','Audit log']];
+ const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['ib','IB / Partners'],['audit','Audit log']];
  const total=users.reduce((a,u)=>a+(u.funded||0),0)+accts.filter(a=>a.kind==='real'&&!a.archived).reduce((x,a)=>x+a.bal,0);
  const fl=users.filter(u=>!q||(u.name+u.email+u.acct).toLowerCase().includes(q.toLowerCase()));
  const su=sel&&users.find(u=>u.id===sel);
@@ -349,6 +375,7 @@ function App(){
      <p class="text-xs text-[#6d7685] mt-3">Files open through a link that expires in 5 minutes. Check the name and ID number against the document before approving. Never share these files.</p></div>`}
 
     ${tab==='dqr'&&html`<${DepQR} flash=${flash}/>`}
+    ${tab==='ib'&&html`<${IBAdmin} flash=${flash}/>`}
     ${tab==='audit'&&html`<div><h1 class="text-xl font-semibold mb-1">Audit log</h1><p class="text-sm text-[#8b95a5] mb-4">Every admin action on money, KYC and user locks is recorded here and cannot be edited from this page.</p>
      ${audit.length?Tbl(['Time','Admin','Action','Target','Details'],audit.map(a=>html`<tr key=${a.id} class="border-t border-[#1a1824]"><td class=${td}>${a.time}</td><td class=${td}>${a.admin}</td><td class=${td+' font-medium'}>${a.action.replace(/_/g,' ')}</td><td class=${td}>${a.target}</td><td class=${td+' text-[#8b95a5]'}>${Object.entries(a.detail||{}).map(([k,v])=>k+': '+(k==='user'?(uOf(v).name||v):v)).join(', ')}</td></tr>`)):Empty('No admin actions recorded yet.')}</div>`}
     ${tab==='trades'&&html`<div><h1 class="text-xl font-semibold mb-1">Trades</h1><p class="text-sm text-[#8b95a5] mb-4">Saved every few seconds from each user's open terminal. These are the client's own reported trades, so treat large profits with care before approving a withdrawal.</p>
