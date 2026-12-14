@@ -650,6 +650,31 @@ const Ic=(k,c)=>html`<svg viewBox="0 0 24 24" width="22" height="22" fill="none"
 const IN='w-full mt-1 mb-3 bg-[#0b0a10] border border-[#2a2636] rounded-xl px-4 py-3 text-sm';
 const CARD='bg-[#121019] border border-[#221f2e] rounded-2xl';
 
+function Support({flash}){
+ const [tk,setTk]=useState(null),[cur,setCur]=useState(null),[msgs,setMsgs]=useState([]),[sub,setSub]=useState(''),[body,setBody]=useState(''),[rp,setRp]=useState(''),[nw,setNw]=useState(false),[busy,setBusy]=useState(false);
+ const c=()=>DVX.client();
+ const load=async()=>{try{const r=await c().from('tickets').select('*').order('updated_at',{ascending:false}).limit(50);if(r.error)throw r.error;setTk(r.data||[])}catch(e){setTk([]);flash('Support is not set up yet.',true)}};
+ const openT=async t=>{setCur(t);const r=await c().from('ticket_messages').select('*').eq('ticket',t.id).order('created_at');setMsgs(r.data||[])};
+ useEffect(()=>{load();const id=setInterval(()=>{load();if(cur)openT(cur)},12000);return()=>clearInterval(id)},[cur&&cur.id]);
+ const call=async(fn,a,ok,after)=>{setBusy(true);try{const r=await DVX.ibRpc(fn,a);if(r&&r.err){flash(r.err,true);setBusy(false);return}flash(ok);await load();after&&after(r)}catch(e){flash(e.message||'Failed',true)}setBusy(false)};
+ if(!tk)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const col=s=>s==='open'?'text-[#f5c451]':s==='answered'?'text-[#2ecc71]':'text-[#6d7685]';
+ const lab=s=>s==='open'?'Waiting for us':s==='answered'?'We replied':'Closed';
+ const IN2='w-full bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 text-sm';
+ if(cur)return html`<div class="px-4 pt-3 pb-8"><button onClick=${()=>{setCur(null);setRp('')}} class="text-sm text-[#aab3c0] mb-2">‹ All tickets</button>
+  <div class="font-semibold">${cur.subject}</div><div class=${'text-xs mb-3 '+col(cur.status)}>${lab(cur.status)}</div>
+  <div class="space-y-2">${msgs.map(m=>html`<div key=${m.id} class=${'max-w-[88%] rounded-xl px-3 py-2 text-sm '+(m.is_admin?'bg-[#241a45]':'ml-auto bg-[#121019] border border-[#221f2e]')}><div class="whitespace-pre-wrap break-words">${m.body}</div><div class="text-[10px] text-[#6d7685] mt-1">${m.is_admin?'Devix support':'You'} · ${new Date(m.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div></div>`)}</div>
+  ${cur.status!=='closed'?html`<textarea value=${rp} onInput=${e=>setRp(e.target.value)} rows="3" class=${IN2+' mt-3'} placeholder="Write a message"></textarea>
+   <div class="flex gap-2 mt-2"><button disabled=${busy} onClick=${()=>call('ticket_reply',{p_id:cur.id,p_body:rp},'Sent',()=>{setRp('');openT(cur)})} class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] font-semibold text-sm">Send</button>
+   <button disabled=${busy} onClick=${()=>call('ticket_close',{p_id:cur.id},'Ticket closed',()=>setCur(null))} class="px-4 rounded-xl bg-[#2a2636] text-sm">Close ticket</button></div>`:html`<div class="text-xs text-[#6d7685] mt-3">This ticket is closed. Open a new one if you still need help.</div>`}</div>`;
+ return html`<div class="px-4 pt-3 pb-8"><h1 class="text-xl font-semibold mb-1">Support</h1><p class="text-xs text-[#8b95a5] mb-3">Write to us and we reply here. Please never send passwords or full card numbers.</p>
+  ${nw?html`<div class="rounded-2xl bg-[#121019] border border-[#221f2e] p-4 mb-3 space-y-2"><input value=${sub} onInput=${e=>setSub(e.target.value)} maxlength="120" class=${IN2} placeholder="Subject (for example: Deposit not received)"/>
+    <textarea value=${body} onInput=${e=>setBody(e.target.value)} rows="4" maxlength="2000" class=${IN2} placeholder="Describe your problem. Add the account number or UTR if it is about a payment."></textarea>
+    <div class="flex gap-2"><button disabled=${busy} onClick=${()=>call('ticket_open',{p_subject:sub,p_body:body},'Ticket sent',()=>{setSub('');setBody('');setNw(false)})} class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] font-semibold text-sm">Send</button><button onClick=${()=>setNw(false)} class="px-4 rounded-xl bg-[#2a2636] text-sm">Cancel</button></div></div>`
+   :html`<button onClick=${()=>setNw(true)} class="w-full py-3 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] font-semibold mb-3">New ticket</button>`}
+  ${tk.length?tk.map(x=>html`<button key=${x.id} onClick=${()=>openT(x)} class="w-full text-left rounded-xl bg-[#121019] border border-[#221f2e] px-4 py-3 mb-2"><div class="flex justify-between gap-2"><span class="font-medium text-sm truncate">${x.subject}</span><span class=${'text-xs shrink-0 '+col(x.status)}>${lab(x.status)}</span></div><div class="text-[11px] text-[#6d7685] mt-0.5">${new Date(x.updated_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div></button>`):html`<div class="text-sm text-[#6d7685] text-center py-6">No tickets yet.</div>`}</div>`;
+}
+
 function Partner({flash}){
  const [d,setD]=useState(null),[err,setErr]=useState(''),[code,setCode]=useState(''),[amt,setAmt]=useState('');
  const load=async()=>{try{try{await DVX.ibRpc('ib_claim',{p_code:null})}catch(e){}try{await DVX.ibRpc('ib_sync')}catch(e){}setD(await DVX.ibRpc('ib_me'));setErr('')}catch(e){setErr('Run ib-setup.sql in Supabase first ('+(e.message||e)+')');setD({})}};
@@ -831,7 +856,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
 
  let body;
  if(sub){
-  body=sub==='ib'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Partner} flash=${flash}/></div>`:html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button>
+  body=sub==='support'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Support} flash=${flash}/></div>`:sub==='ib'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Partner} flash=${flash}/></div>`:html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button>
    <${Home} embed=${true} tab=${sub} setTab=${()=>{}} S=${S} acc=${acc} kyc=${kyc} setKyc=${setKyc} onTrade=${()=>{}} onDeposit=${()=>{}} onWithdraw=${()=>{}}/></div>`;
  }else if(tab==='home'){
   body=html`<div class="px-4 pt-4 pb-6">
@@ -867,6 +892,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
    <div class=${CARD+' divide-y divide-[#1a1824] overflow-hidden mb-5'}>
     ${Row('file','Order history','Closed trades for the selected account',null,()=>setSub('hist'))}
     ${Row('user','Partner program','Invite traders and earn per lot',null,()=>setSub('ib'))}
+    ${Row('user','Support','Write to us and see our replies',null,()=>setSub('support'))}
     ${Row('tool','Smart trading tools','Position size and pip calculator',null,()=>setSub('tools'))}
     ${Row('out','Log out','Sign out of this device',null,async()=>{await DVX.logout();location.href='index.html'})}</div></div>`;
  }
