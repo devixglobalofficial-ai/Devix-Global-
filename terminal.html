@@ -259,6 +259,11 @@ const slTpErr=(sym,side,base,tp,sl)=>{const L=STOPLVL[sym],d=M[sym].d,buy=side==
  if(tp&&(buy?tp<base+L:tp>base-L))return 'Take profit must be at least '+L.toFixed(d)+(buy?' above ':' below ')+base.toFixed(d)+'.';
  if(sl&&(buy?sl>base-L:sl<base+L))return 'Stop loss must be at least '+L.toFixed(d)+(buy?' below ':' above ')+base.toFixed(d)+'.';
  return null};
+let BONUS={};const bonusOf=(id,bal)=>{const b=BONUS[id]||0;return b>0?Math.min(b,Math.max(bal==null?b:bal,0)):0};
+const LvlInput=({value,onSet,sym,side,which,q,ph})=>{const d=M[sym].d;
+ const go=dir=>{const cur=parseFloat(value);let v;if(cur>0)v=cur+dir*PIP[sym];else{const k=bidAsk(q,sym),buy=side==='buy',up=(which==='tp')===buy;v=(up?k.ask+STOPLVL[sym]:k.bid-STOPLVL[sym])+dir*0}
+  if(v>0)onSet(v.toFixed(d))};
+ return html`<div class="flex items-stretch gap-1 mt-1"><button type="button" onClick=${()=>go(-1)} class="w-9 rounded-lg bg-[#1a1824] text-lg leading-none">−</button><input type="number" inputMode="decimal" step=${PIP[sym]} value=${value} onChange=${e=>onSet(e.target.value)} placeholder=${ph} class="min-w-0 flex-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-2 py-2 num text-center"/><button type="button" onClick=${()=>go(1)} class="w-9 rounded-lg bg-[#1a1824] text-lg leading-none">+</button></div>`};
 const pendErr=(sym,side,kind,p,bid,ask)=>{const L=STOPLVL[sym],d=M[sym].d,l=L.toFixed(d);
  if(side==='buy'){
   if(kind==='limit'&&p>ask-L)return 'Buy limit must be at least '+l+' below the ask ('+ask.toFixed(d)+').';
@@ -379,15 +384,16 @@ const fmtT=(t,tf,tz,full)=>{const D=new Date(t*1000),o=tz&&tz!=='local'?{timeZon
  if(full)return D.toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',...o});
  return tf>=86400?D.toLocaleDateString('en-GB',{day:'2-digit',month:'short',...o}):D.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',...o})};
 
-function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showMk,onPend,onAl,kill}){
+function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showMk,onPend,onAl,kill,onLevel}){
  const box=useRef(null),R=useRef({lines:[],key:''}),P=useRef({}),nRef=useRef(70);
  P.current={tf,tz};
  const [au,setAu]=useState(PS.auto),[lgm,setLgm]=useState(PS.log),[draft,setDraft]=useState(null),[cm,setCm]=useState(null),[hv,setHv]=useState(null),[lg,setLg]=useState(null),[,setTk]=useState(0);
+ const [sel,setSel]=useState(null),[arm,setArm]=useState(null),[dg,setDg]=useState(null),DR=useRef({});
  const d=M[sym].d;
  const C=getC(sym,tf,q[sym].mid);
  const fmtOpts=()=>({timeScale:{tickMarkFormatter:t=>fmtT(t,P.current.tf,P.current.tz)},localization:{timeFormatter:t=>fmtT(t,P.current.tf,P.current.tz,true)}});
 
- useEffect(()=>{setDraft(null);setTool(null)},[sym]);
+ useEffect(()=>{setDraft(null);setTool(null);setSel(null);setArm(null);setDg(null)},[sym]);
 
  // 1) create the Lightweight Chart
  useEffect(()=>{
@@ -439,16 +445,30 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
  useEffect(()=>{const S=R.current;if(S.c)S.c.applyOptions(fmtOpts())},[tz,tf,sym]);
 
  // 3) price lines: positions, TP/SL, pending, alerts, horizontal drawings
- const sig=JSON.stringify([pos.map(p=>[p.id,p.tp,p.sl]),pend.map(p=>[p.id,p.price]),al.filter(a=>a.sym===sym&&!a.hit).map(a=>[a.id,a.price]),(dr[sym]||[]).filter(o=>o.k==='h').map(o=>o.p)]);
+ const sig=JSON.stringify([pos.map(p=>[p.id,p.tp,p.sl]),pend.map(p=>[p.id,p.price]),al.filter(a=>a.sym===sym&&!a.hit).map(a=>[a.id,a.price]),(dr[sym]||[]).filter(o=>o.k==='h').map(o=>o.p),sel?sel.k+sel.id:'']);
  useEffect(()=>{
   const S=R.current;if(!S.cs)return;
   S.lines.forEach(l=>{try{S.cs.removePriceLine(l)}catch(e){}});S.lines=[];
-  const add=(price,color,title,style)=>S.lines.push(S.cs.createPriceLine({price,color,lineWidth:1,lineStyle:style,axisLabelVisible:true,title}));
-  pos.forEach(p=>{add(p.entry,p.side==='buy'?'#5aa2ff':'#ff7a7c',`${p.side==='buy'?'BUY':'SELL'} ${p.lots.toFixed(2)}`,0);if(p.tp)add(p.tp,'#2ecc71','TP',2);if(p.sl)add(p.sl,'#ff4d4f','SL',2)});
-  pend.forEach(p=>add(p.price,'#ffb020',`${p.side==='buy'?'BUY':'SELL'} ${p.kind==='stop'?'STOP':'LIMIT'} ${p.lots.toFixed(2)}`,1));
-  al.filter(a=>a.sym===sym&&!a.hit).forEach(a=>add(a.price,'#b79cff','ALERT',1));
-  (dr[sym]||[]).filter(o=>o.k==='h').forEach(o=>add(o.p,'#d4af37','Horizontal line',2));
+  const add=(price,color,title,style,key,lbl)=>S.lines.push(S.cs.createPriceLine({price,color,lineWidth:key&&sel&&key===sel.k+sel.id?3:1,lineStyle:style,axisLabelVisible:!!lbl,title:lbl?title:''}));
+  pos.forEach(p=>{add(p.entry,p.side==='buy'?'#5aa2ff':'#ff7a7c','',0,'entry'+p.id);if(p.tp)add(p.tp,'#2ecc71','',2,'tp'+p.id);if(p.sl)add(p.sl,'#ff4d4f','',2,'sl'+p.id)});
+  pend.forEach(p=>{add(p.price,'#ffb020','',1,'pend'+p.id);if(p.tp)add(p.tp,'#2ecc71','',2,'tp'+p.id);if(p.sl)add(p.sl,'#ff4d4f','',2,'sl'+p.id)});
+  al.filter(a=>a.sym===sym&&!a.hit).forEach(a=>add(a.price,'#b79cff','ALERT',1,null,1));
+  (dr[sym]||[]).filter(o=>o.k==='h').forEach(o=>add(o.p,'#d4af37','Horizontal line',2,null,1));
  },[sym,sig]);
+
+ // drag a selected TP / SL / pending line
+ useEffect(()=>{const el=box.current;if(!el)return;
+  const xy=e=>{const t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0])||e,r=el.getBoundingClientRect();return{x:t.clientX-r.left,y:t.clientY-r.top}};
+  const down=e=>{const s=DR.current;if(!s.hit||!s.sel)return;const m=xy(e),g=s.geo();if(m.x>g.pw||m.y>g.ph)return;const h=s.hit(m.y);
+   if(!h||h.k==='entry'||h.k!==s.sel.k||h.id!==s.sel.id)return;
+   e.stopImmediatePropagation();if(e.cancelable)e.preventDefault();s.dragging={h};s.setDg({y:m.y,price:s.price(m.y)})};
+  const move=e=>{const s=DR.current;if(!s.dragging)return;if(e.cancelable)e.preventDefault();const m=xy(e);s.setDg({y:m.y,price:s.price(m.y)})};
+  const up=e=>{const s=DR.current;if(!s.dragging)return;const h=s.dragging.h;s.dragging=null;s.justDrag=true;setTimeout(()=>{DR.current.justDrag=false},350);
+   const m=xy(e),p=s.price(m.y);s.setDg(null);if(p!=null)s.commit(h,p)};
+  el.addEventListener('mousedown',down,true);el.addEventListener('touchstart',down,{capture:true,passive:false});
+  window.addEventListener('mousemove',move);window.addEventListener('touchmove',move,{passive:false});window.addEventListener('mouseup',up);window.addEventListener('touchend',up);window.addEventListener('touchcancel',up);
+  return()=>{el.removeEventListener('mousedown',down,true);el.removeEventListener('touchstart',down,true);window.removeEventListener('mousemove',move);window.removeEventListener('touchmove',move);window.removeEventListener('mouseup',up);window.removeEventListener('touchend',up);window.removeEventListener('touchcancel',up)};
+ },[sym]);
 
  // 4) closed-trade marks (W / L)
  useEffect(()=>{
@@ -465,7 +485,19 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
  const conv=m=>{const l=S.c.timeScale().coordinateToLogical(m.x),p=S.cs.coordinateToPrice(m.y);return{p,t:l==null?null:first()+l*tf}};
  const X=t=>S.c.timeScale().logicalToCoordinate((t-first())/tf),Y=p=>S.cs.priceToCoordinate(p);
  const add=o=>setDr(s=>({...s,[sym]:[...(s[sym]||[]),o]}));
- const click=e=>{setCm(null);if(!tool||!ready)return;const m=pt(e),g=geo();if(m.x>g.pw||m.y>g.ph)return;const v=conv(m);if(v.p==null||v.t==null)return;
+ const OL=[];pos.forEach(p=>{OL.push({k:'entry',type:'pos',id:p.id,price:p.entry});if(p.tp)OL.push({k:'tp',type:'pos',id:p.id,price:p.tp});if(p.sl)OL.push({k:'sl',type:'pos',id:p.id,price:p.sl})});
+ pend.forEach(p=>{OL.push({k:'pend',type:'pend',id:p.id,price:p.price});if(p.tp)OL.push({k:'tp',type:'pend',id:p.id,price:p.tp});if(p.sl)OL.push({k:'sl',type:'pend',id:p.id,price:p.sl})});
+ const hitAt=y=>{if(!ready)return null;let b=null,bd=15;for(const l of OL){const yy=Y(l.price);if(yy==null)continue;const dd=Math.abs(yy-y);if(dd<bd){bd=dd;b=l}}return b};
+ const sL=sel?OL.find(l=>l.k===sel.k&&l.id===sel.id):null,sO=sL?(sL.type==='pos'?pos:pend).find(z=>z.id===sL.id):null;
+ const lvlPnl=(o,price)=>o?(o.side==='buy'?price-(o.entry!=null?o.entry:o.price):(o.entry!=null?o.entry:o.price)-price)*o.lots*M[o.sym].c:0;
+ const cv=sL&&sO?lvlPnl(sO,sL.k==='entry'?(sO.side==='buy'?q[sym].mid-M[sym].spr/2:q[sym].mid+M[sym].spr/2):sL.price):0;
+ DR.current={...DR.current,sel,hit:hitAt,geo:geo,price:y=>S.cs?S.cs.coordinateToPrice(y):null,setDg,commit:(h,p)=>onLevel&&onLevel(h.type,h.id,h.k==='pend'?{price:+p.toFixed(d)}:{[h.k]:+p.toFixed(d)})};
+ const click=e=>{setCm(null);if(!ready)return;
+  if(DR.current.justDrag){DR.current.justDrag=false;return}
+  if(!tool){const m=pt(e),g=geo();
+   if(arm){if(m.x<=g.pw&&m.y<=g.ph){const p=S.cs.coordinateToPrice(m.y);if(p!=null&&onLevel)onLevel(arm.type,arm.id,{[arm.lvl]:+p.toFixed(d)})}setArm(null);return}
+   if(m.x<=g.pw&&m.y<=g.ph){const h=hitAt(m.y);setSel(h?{k:h.k,type:h.type,id:h.id}:null)}else setSel(null);return}
+  const m=pt(e),g=geo();if(m.x>g.pw||m.y>g.ph)return;const v=conv(m);if(v.p==null||v.t==null)return;
   if(tool==='h'){add({k:'h',p:v.p});setTool(null)}
   else if(!draft)setDraft({t:v.t,p:v.p});else{add({k:tool==='f'?'f':'t',a:draft,b:{t:v.t,p:v.p}});setDraft(null);setTool(null)}};
  const ctx=e=>{e.preventDefault();if(!ready)return;const m=pt(e),g=geo();if(m.x>g.pw||m.y>g.ph)return setCm(null);const v=conv(m);if(v.p==null)return;
@@ -478,12 +510,19 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
   const da=draft&&hv&&X(draft.t)!=null&&Y(draft.p)!=null;
   ov=html`<svg class="absolute inset-0 pointer-events-none" width="100%" height="100%"><defs><clipPath id=${cp}><rect width=${g.pw} height=${g.ph}/></clipPath></defs>
    <g clipPath=${'url(#'+cp+')'}>${(dr[sym]||[]).filter(o=>o.k!=='h').map((o,i)=>o.k==='f'?FIB(o,i):TL(o,i))}
-   ${da&&html`<line x1=${X(draft.t)} y1=${Y(draft.p)} x2=${hv.x} y2=${hv.y} stroke="#d4af37" strokeDasharray="4 3"/>`}</g></svg>`}
+   ${da&&html`<line x1=${X(draft.t)} y1=${Y(draft.p)} x2=${hv.x} y2=${hv.y} stroke="#d4af37" strokeDasharray="4 3"/>`}</g>
+   ${dg&&dg.price!=null&&html`<g><line x1=0 x2=${g.pw} y1=${dg.y} y2=${dg.y} stroke="#ffffff" strokeWidth=2 strokeDasharray="6 4"/><rect x=${g.pw-98} y=${dg.y-20} width=96 height=18 rx=4 fill="#ffffff"/><text x=${g.pw-50} y=${dg.y-7} textAnchor="middle" fill="#000" fontSize=11 fontWeight=700>${dg.price.toFixed(d)}</text></g>`}</svg>`}
 
  const last=C[C.length-1],hc=lg?{o:lg.open,h:lg.high,l:lg.low,c:lg.close}:{o:last.o,h:last.h,l:last.l,c:last.c};
  return html`<div class="w-full h-full relative bg-[#09090d] overflow-hidden select-none" onClick=${click} onContextMenu=${ctx} onMouseMove=${e=>{if(draft&&ready)setHv(pt(e))}}>
   <div ref=${box} class="absolute inset-0" style=${{cursor:tool?'crosshair':'default'}}></div>
   ${ov}
+  ${sL&&sO&&!arm&&html`<div class="absolute left-2 top-7 z-[8] max-w-[calc(100%-100px)] rounded-lg bg-[#121019]/95 border border-[#2a2636] shadow-xl px-2.5 py-1.5 text-xs" onClick=${e=>e.stopPropagation()}>
+   <div class="flex items-center gap-2 flex-wrap"><span class=${'font-semibold '+(sL.k==='tp'?'text-[#2ecc71]':sL.k==='sl'?'text-[#ff6b6b]':sO.side==='buy'?'text-[#5aa2ff]':'text-[#ff7a7c]')}>${sL.k==='tp'?'Take profit':sL.k==='sl'?'Stop loss':(sO.side==='buy'?'BUY':'SELL')+(sL.k==='pend'?' '+(sO.kind==='stop'?'stop':'limit'):'')+' '+sO.lots.toFixed(2)}</span><span class="num text-white">${sL.price.toFixed(d)}</span>
+    ${sL.k!=='pend'&&html`<span class=${'num '+(cv>=0?'text-[#2ecc71]':'text-[#ff6b6b]')}>${(cv>=0?'+':'-')+'$'+Math.abs(cv).toFixed(2)}</span>`}
+    <button class="ml-1 text-[#8b95a5]" onClick=${()=>setSel(null)}>✕</button></div>
+   <div class="flex gap-1.5 mt-1.5">${sL.k==='tp'||sL.k==='sl'?html`<span class="text-[#8b95a5] self-center">Drag the line to move it</span><button class="px-2 py-1 rounded bg-[#2a2636]" onClick=${()=>{onLevel&&onLevel(sL.type,sL.id,{[sL.k]:null});setSel(null)}}>Remove</button>`:html`<button class="px-2 py-1 rounded bg-[#1d3a26] text-[#2ecc71]" onClick=${()=>setArm({type:sL.type,id:sL.id,lvl:'tp'})}>Set TP</button><button class="px-2 py-1 rounded bg-[#3a1d1f] text-[#ff6b6b]" onClick=${()=>setArm({type:sL.type,id:sL.id,lvl:'sl'})}>Set SL</button>${sL.k==='pend'&&html`<span class="text-[#8b95a5] self-center">Drag to move</span>`}`}</div></div>`}
+  ${arm&&html`<div class="absolute left-2 top-7 z-[8] rounded-lg bg-[#2a1f05]/95 border border-[#6b4f10] px-2.5 py-1.5 text-xs text-[#f5c451] flex items-center gap-2" onClick=${e=>e.stopPropagation()}>Tap the chart where you want ${arm.lvl==='tp'?'Take profit':'Stop loss'}<button class="px-2 py-1 rounded bg-[#2a2636] text-white" onClick=${()=>setArm(null)}>Cancel</button></div>`}
   <div class="absolute z-[7] flex gap-1.5" style=${{right:76,bottom:34}} onClick=${e=>e.stopPropagation()}>
    <button title="Auto-fit the price axis" onClick=${()=>{setAu(a=>!a)}} class=${'w-8 h-8 rounded-md text-sm font-bold border '+(au?'bg-white text-black border-white':'bg-[#121019]/90 text-[#aab3c0] border-[#2a2636]')}>A</button>
    <button title="Logarithmic price axis" onClick=${()=>setLgm(v=>!v)} class=${'w-8 h-8 rounded-md text-sm font-bold border '+(lgm?'bg-white text-black border-white':'bg-[#121019]/90 text-[#aab3c0] border-[#2a2636]')}>L</button></div>
@@ -672,10 +711,12 @@ function TransferForm({accts,wallet,onClose,flash,after}){
  const [dir,setDir]=useState('in'),[id,setId]=useState(real[0]?real[0].id:''),[amt,setAmt]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
  const go=async()=>{const n=parseFloat(amt)||0;if(!id)return setErr('Open a real account first.');if(n<=0)return setErr('Enter an amount.');setErr('');setBusy(true);
   const r=await DVX.transfer(id,dir,n,()=>after(id));setBusy(false);if(r.err)return setErr(r.err);flash('Transfer complete');onClose()};
+ const ac=real.find(a=>a.id===id),bn=ac?bonusOf(ac.id,ac.bal):0;
  return html`<${Sheet} title="Transfer" onClose=${onClose}>
   ${real.length?html`<div class="grid grid-cols-2 gap-2 mb-3">${[['in','Wallet to account'],['out','Account to wallet']].map(([k,l])=>html`<button key=${k} onClick=${()=>setDir(k)} class=${'rounded-xl border px-3 py-2.5 text-sm '+(dir===k?'border-[#8b5cf6] bg-[#8b5cf6]/10':'border-[#2a2636] text-[#aab3c0]')}>${l}</button>`)}</div>
   <label class=${LAB}>Real account</label><select value=${id} onChange=${e=>setId(e.target.value)} class=${IN}>${real.map(a=>html`<option key=${a.id} value=${a.id}>${a.name} #${a.no} (${money(a.bal)})</option>`)}</select>
   <div class="text-xs text-[#8b95a5] mb-2">Wallet balance <b class="text-white num">${money(wallet)}</b></div>
+  ${dir==='out'&&ac&&html`<div class="text-xs text-[#8b95a5] mb-2">You can move out up to <b class="text-white num">${money(Math.max(ac.bal-bn,0))}</b>${bn>0?html` · bonus ${money(bn)} stays in the account and cannot be withdrawn`:''}</div>`}
   <label class=${LAB}>Amount (USD)</label><input type="number" value=${amt} onInput=${e=>setAmt(e.target.value)} class=${IN+' num'}/>
   ${ErrP(err)}<button disabled=${busy} onClick=${go} class=${PBTN}>${busy?'Moving…':'Transfer'}</button>`
   :html`<p class="text-sm text-[#8b95a5]">Open a real account first. Then you can move money between it and your wallet.</p>`}<//>`;
@@ -784,6 +825,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
  const Acct=a=>html`<div key=${a.id} class=${CARD+' p-4 mb-3'}>
   <div class="flex items-center gap-2 flex-wrap"><span class=${'px-2 py-0.5 rounded text-[11px] font-semibold '+(a.kind==='real'?'bg-[#2ecc71]/15 text-[#2ecc71]':'bg-[#8b5cf6]/20 text-[#b79cff]')}>${a.kind==='real'?'REAL':'DEMO'}</span><span class="font-semibold">${a.name}</span><span class="text-xs text-[#6d7685]">#${a.no} · 1:${a.lev}</span>${a.id===curId&&html`<span class="ml-auto text-[11px] text-[#a78bfa]">Selected</span>`}</div>
   <div class="text-2xl font-semibold num my-2">${money(a.id===curId?S.bal:a.bal)}</div>
+  ${a.kind==='real'&&bonusOf(a.id,a.id===curId?S.bal:a.bal)>0&&html`<div class="text-xs text-[#f5c451] -mt-1 mb-2">Includes bonus ${money(bonusOf(a.id,a.id===curId?S.bal:a.bal))}. Bonus is for trading only and cannot be withdrawn.</div>`}
   <div class="flex gap-2">${a.archived?html`<button onClick=${()=>arch(a,false)} class="flex-1 py-2.5 rounded-xl bg-[#2a2636] text-sm">Restore</button>`
    :html`<button onClick=${()=>openTrade(a)} class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-sm font-semibold">Trade</button>${a.kind==='real'&&html`<button onClick=${()=>setSheet('transfer')} class="px-4 py-2.5 rounded-xl bg-[#241a45] text-[#b79cff] text-sm font-medium">Fund</button>`}<button onClick=${()=>arch(a,true)} class="px-4 py-2.5 rounded-xl bg-[#2a2636] text-sm">Archive</button>`}</div></div>`;
 
@@ -841,11 +883,11 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
  </div>`;
 }
 
-function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill}){
+function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill,onLevel}){
  const [view,setView]=useState('single'),[tf,setTf]=useState(60),[mtf,setMtf]=useState({}),[ind,setInd]=useState({ema:true,bb:false,rsi:false}),[tool,setTool]=useState(null),[dr,setDr]=useState({}),[ao,setAo]=useState(false),[ap,setAp]=useState(''),[rq,setRq]=useState(null),[tz,setTz]=useState('local'),[mk,setMk]=useState(true);
  const tb=on=>'px-2 py-1 rounded text-xs whitespace-nowrap '+(on?'bg-[#8b5cf6] text-white font-medium':'text-[#aab3c0] hover:bg-[#1a1824]');
  const Sep=()=>html`<span class="w-px h-4 bg-[#2a2636] mx-1 shrink-0"></span>`;
- const ch=(s,t)=>html`<${Chart} sym=${s} q=${q} pos=${pos.filter(p=>p.sym===s)} pend=${pend.filter(p=>p.sym===s)} al=${al} tf=${t||tf} ind=${ind} tool=${tool} setTool=${setTool} dr=${dr} setDr=${setDr} rq=${rq} tz=${tz} marks=${hist} showMk=${mk} onPend=${onPend} onAl=${onAlert} kill=${kill}/>`;
+ const ch=(s,t)=>html`<${Chart} sym=${s} q=${q} pos=${pos.filter(p=>p.sym===s)} pend=${pend.filter(p=>p.sym===s)} al=${al} tf=${t||tf} ind=${ind} tool=${tool} setTool=${setTool} dr=${dr} setDr=${setDr} rq=${rq} tz=${tz} marks=${hist} showMk=${mk} onPend=${onPend} onAl=${onAlert} kill=${kill} onLevel=${onLevel}/>`;
  const bar=html`<div class="shrink-0 hidden lg:flex items-center gap-1 px-2 py-1 border-t border-[#1a1824] bg-[#0e0d14] overflow-x-auto whitespace-nowrap">${[['1D',900,96],['5D',3600,120],['1M',14400,130],['3M',86400,65]].map(([l,s,n])=>html`<button key=${l} onClick=${()=>{setTf(s);setRq({n,t:Date.now()})}} class=${tb(false)}>${l}</button>`)}<button onClick=${()=>{setTf(60);setRq({n:70,t:Date.now()})}} class=${tb(false)}>Reset view</button><select value=${tz} onChange=${e=>setTz(e.target.value)} class="ml-auto bg-[#09090d] border border-[#2a2636] rounded px-2 py-1 text-xs">${[['local','Local time'],['UTC','UTC'],['America/New_York','New York'],['Europe/London','London'],['Asia/Kolkata','India (IST)']].map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}</select></div>`;
  const T=(k,l)=>html`<button key=${k} onClick=${()=>setTool(tool===k?null:k)} class=${tb(tool===k)}>${l}</button>`;
  return html`<div class="w-full h-full flex flex-col bg-[#09090d]">
@@ -900,6 +942,7 @@ function App(){
 
  const seen=useRef({});useEffect(()=>{S.al.forEach(a=>{if(a.hit&&!seen.current[a.id]){seen.current[a.id]=1;flash(`Price alert: ${a.sym} reached ${a.price}`)}})},[S.al]);
  const Sr=useRef(S);Sr.current=S;
+ useEffect(()=>{const f=async()=>{try{const r=await DVX.client().from('accounts').select('id,bonus');if(!r.error&&r.data){const m={};r.data.forEach(x=>{m[x.id]=+x.bonus||0});BONUS=m}}catch(e){}};f();const id=setInterval(f,6000);return()=>clearInterval(id)},[]);
  const save=()=>{const id=Ar.current;if(!id)return;const x=Sr.current;DVX.saveAcct(id,{bal:x.bal,pos:x.pos,pend:x.pend,hist:x.hist.slice(0,200),al:x.al})};
  const loadAcct=a=>{const n={bal:a.bal,pos:a.pos,pend:a.pend,hist:a.hist,al:a.al};Sr.current={...Sr.current,...n};Ar.current=a.id;setS(s=>({...s,...n}));setCurId(a.id)};
  const pickAcct=a=>{if(a.id===Ar.current)return;save();loadAcct(a)};
@@ -976,6 +1019,14 @@ function App(){
    const {bid,ask}=bidAsk(s.q,p.sym);const ex=p.side==='buy'?bid:ask,part={...p,lots:h},pnl=pnlOf(part,bid,ask);
    return {...s,bal:s.bal+pnl,pos:s.pos.map(z=>z.id===id?{...z,lots:Math.round((z.lots-h)*100)/100}:z),hist:[{...part,id:uid(),exit:ex,pnl,closed:tm(),ct:Date.now(),why:'Partial'},...s.hist]}});
   flash('Closed half of the position')};
+const setLevel=(type,id,patch)=>{const o=(type==='pos'?S.pos:S.pend).find(z=>z.id===id);if(!o)return;
+  if(!tradable(o.sym)){flash(closedMsg(o.sym),true);return}
+  const t2='tp' in patch?patch.tp:(o.tp||null),s3='sl' in patch?patch.sl:(o.sl||null),b=bidAsk(S.q,o.sym),pr=type==='pend'?('price' in patch?patch.price:o.price):null;
+  if(typeof ENG!=='undefined'&&ENG){engGo('/trade/modify',{type,id,tp:t2,sl:s3,price:pr},'Order modified');return}
+  const e=type==='pos'?slTpErr(o.sym,o.side,o.side==='buy'?b.bid:b.ask,t2,s3):(pendErr(o.sym,o.side,o.kind,pr,b.bid,b.ask)||slTpErr(o.sym,o.side,pr,t2,s3));
+  if(e){flash(e,true);return}
+  if(type==='pos')setS(x=>({...x,pos:x.pos.map(p=>p.id===id?{...p,tp:t2,sl:s3}:p)}));else setS(x=>({...x,pend:x.pend.map(p=>p.id===id?{...p,price:pr,tp:t2,sl:s3}:p)}));
+  flash('Order modified')};
  const saveMod=()=>{const m=modS;if(!m)return;
   if(!tradable(m.sym)){flash(closedMsg(m.sym),true);return}
   const t=parseFloat(m.tp)||null,s2=parseFloat(m.sl)||null,b=bidAsk(S.q,m.sym);
@@ -1017,7 +1068,7 @@ function App(){
  const th='text-left font-normal text-[#6d7685] px-3 py-1.5 whitespace-nowrap',td='px-3 py-1.5 whitespace-nowrap num';
  const tot=S.pos.length?acc.fl:0;
  const lotCtl=html`<div><label class="text-xs text-[#8b95a5]">Lot size</label><div class="flex mt-1 mb-1"><button onClick=${()=>setL(lots-step)} class="w-10 rounded-l-lg bg-[#2a2636] text-lg">−</button><input type="number" step="0.01" min="0.01" max=${maxL} value=${lots} onChange=${e=>setL(parseFloat(e.target.value)||.01)} class="min-w-0 flex-1 text-center bg-[#09090d] border-y border-[#2a2636] py-2 num"/><button onClick=${()=>setL(lots+step)} class="w-10 rounded-r-lg bg-[#2a2636] text-lg">+</button></div><div class="flex gap-1 mb-3">${[.01,.1,1,5,10].map(v=>html`<button key=${v} onClick=${()=>setL(v)} class="flex-1 text-[11px] py-1 rounded bg-[#1a1824] text-[#aab3c0]">${v}</button>`)}</div></div><div class="text-[11px] text-[#6d7685] -mt-2 mb-3">Max per order for your balance: ${maxL} lot</div>`;
- const bar=html`<div class="shrink-0 flex flex-wrap gap-x-6 gap-y-1 px-3 py-1.5 bg-[#0e0d14] border-t border-[#1a1824] text-xs num">${[['Balance',money(S.bal)],['Equity',money(acc.eq)],['Margin',money(acc.mg)],['Free margin',money(acc.free)],['Margin level',acc.lvl==null?'—':acc.lvl.toFixed(2)+'%']].map(([l,v])=>html`<span key=${l}><span class="text-[#6d7685]">${l} </span>${v}</span>`)}${acc.lvl!=null&&acc.lvl<RULES.MC&&html`<span class="text-[#ff4d4f] font-semibold">Margin call · stop-out at ${RULES.SO}%</span>`}<span><span class="text-[#6d7685]">Total floating P/L </span><b class=${cls(acc.fl)}>${money(acc.fl)}</b></span></div>`;
+ const bar=html`<div class="shrink-0 flex flex-wrap gap-x-6 gap-y-1 px-3 py-1.5 bg-[#0e0d14] border-t border-[#1a1824] text-xs num">${[['Balance',money(S.bal)],...(bonusOf(curId,S.bal)>0?[['Bonus',money(bonusOf(curId,S.bal))]]:[]),['Equity',money(acc.eq)],['Margin',money(acc.mg)],['Free margin',money(acc.free)],['Margin level',acc.lvl==null?'—':acc.lvl.toFixed(2)+'%']].map(([l,v])=>html`<span key=${l}><span class="text-[#6d7685]">${l} </span>${v}</span>`)}${acc.lvl!=null&&acc.lvl<RULES.MC&&html`<span class="text-[#ff4d4f] font-semibold">Margin call · stop-out at ${RULES.SO}%</span>`}<span><span class="text-[#6d7685]">Total floating P/L </span><b class=${cls(acc.fl)}>${money(acc.fl)}</b></span></div>`;
  const rAmt=S.bal*(parseFloat(rk)||0)/100,pips=parseFloat(rp)||0,rawL=pips>0?rAmt/(pips*pipVal(sym)):0,rLots=Math.min(maxL,Math.max(.01,Math.floor(rawL*100)/100)),slPx=px-(side==='buy'?1:-1)*pips*PIP[sym];
  const quick=sd=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(sd,lots,null,null);return}if(!curId){flash('Choose a trading account first.',true);return}if(!tradable(sym)){flash(closedMsg(sym),true);return}if(lotErr()){flash(lotErr(),true);return}const pxx=sd==='buy'?ask:bid;if(marginOf(sym,pxx,lots)>acc.free){flash('Not enough free margin. Reduce the lot size.',true);return}
   setS(x=>({...x,pos:[{id:uid(),sym,side:sd,lots,entry:pxx,tp:null,sl:null,time:tm()},...x.pos]}));flash(`${sd==='buy'?'Buy':'Sell'} ${lots.toFixed(2)} ${sym} opened at ${pxx.toFixed(I.d)}`);setTab('pos')};
@@ -1027,7 +1078,7 @@ function App(){
   <header class="h-14 shrink-0 flex items-center justify-between gap-2 px-3 bg-[#0e0d14] border-b border-[#1a1824] max-w-full">
    <div class="flex items-center gap-2 shrink-0"><div class="w-7 h-7 rounded bg-[#d4af37] text-black font-black grid place-items-center text-sm">D</div><span class="font-semibold tracking-tight hidden sm:inline">${BRAND}</span><button onClick=${()=>setView(view==="home"?"terminal":"home")} class=${"ml-1 sm:ml-3 px-3 py-1.5 rounded-md text-xs whitespace-nowrap font-medium "+(view==="home"?"bg-[#d4af37] text-black":"bg-[#1a1824] text-[#e6e9ee] hover:bg-[#2a2636]")}>${view==="home"?"Web Terminal":"Portal"}</button></div>
    <div class=${"items-center min-w-0 "+(view==="home"?"hidden md:flex":"flex")}>
-    ${Metric('Balance',money(S.bal))}${Metric('Equity',money(acc.eq))}${Metric('Margin',money(acc.mg))}${Metric('Free margin',money(acc.free))}${Metric('Margin level',acc.lvl==null?'—':acc.lvl.toFixed(2)+'%',acc.lvl!=null&&acc.lvl<100?'text-[#ff4d4f]':'')}
+    ${Metric('Balance',money(S.bal))}${bonusOf(curId,S.bal)>0&&Metric('Bonus',money(bonusOf(curId,S.bal)))}${Metric('Equity',money(acc.eq))}${Metric('Margin',money(acc.mg))}${Metric('Free margin',money(acc.free))}${Metric('Margin level',acc.lvl==null?'—':acc.lvl.toFixed(2)+'%',acc.lvl!=null&&acc.lvl<100?'text-[#ff4d4f]':'')}
     <div class="flex items-center gap-2 pl-3 border-l border-[#1a1824] min-w-0 overflow-x-auto">
      <button onClick=${()=>setKill(!killU)} class=${"px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap "+(kill?"bg-[#ff4d4f] text-white":"border border-[#ff4d4f] text-[#ff7a7c] hover:bg-[#ff4d4f]/10")}>${kill?"Kill Switch ON":"Kill Switch"}</button><span class="px-2 py-1 rounded bg-[#2ecc71]/15 text-[#2ecc71] text-xs font-semibold">${A?(A.kind==='real'?'REAL':'DEMO')+' #'+A.no:'No account'}</span>
      <button onClick=${()=>{setPtab("pay");setView("home")}} class="px-4 py-1.5 rounded-md bg-[#d4af37] text-black text-sm font-semibold hover:bg-[#e6c75a]">Deposit</button>
@@ -1049,7 +1100,7 @@ function App(){
 
    <main class=${(mtab==='markets'?'hidden ':'flex ')+'lg:flex flex-1 lg:flex-none min-w-0 min-h-0 flex-col'}>
     ${mtab==='chart'&&html`<div class="lg:hidden shrink-0 flex gap-1 px-2 py-1.5 overflow-x-auto bg-[#0e0d14] border-b border-[#1a1824]">${SYMS.map(x=>html`<button key=${x.s} onClick=${()=>setSym(x.s)} class=${'shrink-0 px-3 py-1 rounded-full text-xs '+(sym===x.s?'bg-[#8b5cf6] text-white font-medium':'bg-[#1a1824] text-[#aab3c0]')}>${x.s}</button>`)}</div>`}
-    <div class=${(mtab==='portfolio'?'hidden lg:block ':'')+'flex-1 min-h-0'}><${Workspace} sym=${sym} setSym=${setSym} q=${S.q} pos=${S.pos} pend=${S.pend} al=${S.al} onAlert=${addAlert} hist=${S.hist} onPend=${pendAt} kill=${kill}/></div>
+    <div class=${(mtab==='portfolio'?'hidden lg:block ':'')+'flex-1 min-h-0'}><${Workspace} sym=${sym} setSym=${setSym} q=${S.q} pos=${S.pos} pend=${S.pend} al=${S.al} onAlert=${addAlert} hist=${S.hist} onPend=${pendAt} kill=${kill} onLevel=${setLevel}/></div>
     <section class=${(mtab==='portfolio'?'flex flex-1 ':'hidden ')+'lg:flex h-auto lg:h-56 lg:flex-none min-h-0 border-t border-[#1a1824] bg-[#0e0d14] flex-col'}>
      <div class="flex items-center border-b border-[#1a1824] px-2 shrink-0 overflow-x-auto">
       ${tabs.map(([k,l,n])=>html`<button key=${k} onClick=${()=>setTab(k)} class=${'px-3 py-2 text-sm whitespace-nowrap border-b-2 '+(tab===k?'border-[#8b5cf6] text-white':'border-transparent text-[#8b95a5]')}>${l} <span class="text-xs text-[#6d7685]">${n}</span></button>`)}
@@ -1095,8 +1146,8 @@ function App(){
     ${mode==='regular'&&otab==='pending'&&html`<div class="grid grid-cols-2 mb-3 rounded-lg bg-[#09090d] p-1 text-xs">${['limit','stop'].map(k=>html`<button key=${k} onClick=${()=>setOkind(k)} class=${'py-1.5 rounded-md capitalize '+(okind===k?'bg-[#2a2636] text-white':'text-[#8b95a5]')}>${k}</button>`)}</div><label class="text-xs text-[#8b95a5]">${side==='buy'?'Buy':'Sell'} ${okind} price</label><input type="number" value=${pp} onChange=${e=>setPp(e.target.value)} placeholder=${px.toFixed(I.d)} class="w-full mt-1 mb-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/><p class="text-[11px] text-[#6d7685] mb-3">${side==='buy'?(okind==='limit'?'Below':'Above'):(okind==='limit'?'Above':'Below')} the ${side==='buy'?'ask':'bid'}, at least ${STOPLVL[sym].toFixed(I.d)} away.${okind==='stop'?' A stop order fills at the market price when triggered.':''}</p>`}
     ${mode!=='risk'&&lotCtl}
     ${mode==='regular'&&html`<div class="grid grid-cols-2 gap-2 mb-3">
-     <div><label class="text-xs text-[#8b95a5]">Take profit</label><input type="number" value=${tp} onChange=${e=>setTp(e.target.value)} placeholder="Optional" class="w-full mt-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/></div>
-     <div><label class="text-xs text-[#8b95a5]">Stop loss</label><input type="number" value=${sl} onChange=${e=>setSl(e.target.value)} placeholder="Optional" class="w-full mt-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/></div></div>`}
+     <div><label class="text-xs text-[#8b95a5]">Take profit</label><${LvlInput} value=${tp} onSet=${setTp} sym=${sym} side=${side} which="tp" q=${S.q} ph="Optional"/></div>
+     <div><label class="text-xs text-[#8b95a5]">Stop loss</label><${LvlInput} value=${sl} onSet=${setSl} sym=${sym} side=${side} which="sl" q=${S.q} ph="Optional"/></div></div>`}
     ${mode!=='risk'&&!tradable(sym)&&html`<div class="mb-3 p-2 rounded-lg bg-[#f5c451]/10 border border-[#f5c451]/40 text-xs text-[#f5c451]">${closedMsg(sym)}</div>`}
     ${mode==='regular'&&html`<p class="text-[11px] text-[#6d7685] mb-3 -mt-1">Stop loss and take profit must be at least ${STOPLVL[sym].toFixed(I.d)} away from the price.</p>`}
     ${mode==='one'&&html`<p class="text-xs text-[#8b95a5] mb-3">One-click is on. Tapping Buy or Sell opens a market trade at once with ${lots.toFixed(2)} lots and no confirmation.</p>`}
@@ -1155,8 +1206,8 @@ function App(){
   ${modS&&html`<${Sheet} title=${'Modify '+modS.sym+' '+(modS.side==='buy'?'Buy':'Sell')+(modS.type==='pend'?' '+modS.kind:'')} onClose=${()=>setModS(null)}>
    <div class="space-y-3 text-sm">
     ${modS.type==='pend'&&html`<div><label class="text-xs text-[#8b95a5]">Order price</label><input type="number" value=${modS.price} onChange=${e=>setModS({...modS,price:e.target.value})} class="w-full mt-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/></div>`}
-    <div class="grid grid-cols-2 gap-2"><div><label class="text-xs text-[#8b95a5]">Take profit</label><input type="number" value=${modS.tp} onChange=${e=>setModS({...modS,tp:e.target.value})} placeholder="None" class="w-full mt-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/></div>
-    <div><label class="text-xs text-[#8b95a5]">Stop loss</label><input type="number" value=${modS.sl} onChange=${e=>setModS({...modS,sl:e.target.value})} placeholder="None" class="w-full mt-1 bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 num"/></div></div>
+    <div class="grid grid-cols-2 gap-2"><div><label class="text-xs text-[#8b95a5]">Take profit</label><${LvlInput} value=${modS.tp} onSet=${v=>setModS({...modS,tp:v})} sym=${modS.sym} side=${modS.side} which="tp" q=${S.q} ph="None"/></div>
+    <div><label class="text-xs text-[#8b95a5]">Stop loss</label><${LvlInput} value=${modS.sl} onSet=${v=>setModS({...modS,sl:v})} sym=${modS.sym} side=${modS.side} which="sl" q=${S.q} ph="None"/></div></div>
     <p class="text-xs text-[#6d7685]">Levels must be at least ${STOPLVL[modS.sym].toFixed(M[modS.sym].d)} away from the price. Leave a field empty to remove it.</p>
     <div class="grid grid-cols-2 gap-2"><button onClick=${()=>setModS(null)} class="py-2.5 rounded-lg bg-[#2a2636]">Cancel</button><button onClick=${saveMod} class="py-2.5 rounded-lg bg-[#8b5cf6] text-white font-semibold">Save</button></div>
    </div>
