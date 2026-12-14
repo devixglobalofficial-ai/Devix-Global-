@@ -249,6 +249,66 @@ const adminPrices=async()=>{const out={},src={};const h=await getHealth();
  const fp=await tryJ('https://fapi.binance.com/fapi/v1/ticker/price');
  (fp||[]).forEach(x=>{const k=x.symbol==='XAUUSDT'?'XAUUSD':x.symbol==='XAGUSDT'?'XAGUSD':null;if(k&&out[k]==null){out[k]=parseFloat(x.price);src[k]='binance-futures'}});
  return{px:out,src}};
+const CRM_ST=['new','contacted','interested','active','inactive','lost'];
+function CRMAdmin({flash}){
+ const c=()=>DVX.client();
+ const [us,setUs]=useState(null),[cu,setCu]=useState({}),[ac,setAc]=useState([]),[q,setQ]=useState(''),[fs,setFs]=useState(''),[sel,setSel]=useState(null),[notes,setNotes]=useState([]),[nt,setNt]=useState(''),[tg,setTg]=useState('');
+ const load=async()=>{const s=c();if(!s)return;
+  const p=await s.from('profiles').select('id,name,email,role,kyc,funded,frozen,created_at').eq('role','user').order('created_at',{ascending:false}).limit(1000);
+  const m=await s.from('crm_users').select('*');if(m.error){flash('Run crm-setup.sql first ('+m.error.message+')')}
+  const k=await s.from('accounts').select('uid,kind,invested,pnl,archived').eq('archived',false);
+  const o={};(m.data||[]).forEach(r=>{o[r.uid]=r});setCu(o);setUs(p.data||[]);setAc(k.data||[])};
+ useEffect(()=>{load()},[]);
+ const openU=async u=>{setSel(u);setTg((cu[u.id]&&cu[u.id].tags||[]).join(', '));const r=await c().from('crm_notes').select('*').eq('uid',u.id).order('created_at',{ascending:false}).limit(100);setNotes(r.data||[])};
+ const run=async(fn,a,ok,after)=>{try{const r=await DVX.ibRpc(fn,a);if(r&&r.err)return flash(r.err);flash(ok);await load();after&&after()}catch(e){flash(e.message||'Failed')}};
+ if(!us)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const stOf=id=>(cu[id]&&cu[id].status)||'new',tgOf=id=>(cu[id]&&cu[id].tags)||[];
+ const bal=id=>ac.filter(a=>a.uid===id&&a.kind==='real').reduce((t,a)=>t+ +a.invested+ +a.pnl,0);
+ const list=us.filter(u=>(!fs||stOf(u.id)===fs)&&(!q||(u.name+' '+u.email+' '+tgOf(u.id).join(' ')).toLowerCase().includes(q.toLowerCase())));
+ const inp='rounded bg-[#09090d] border border-[#2a2636] px-2 py-1.5 text-sm';
+ const save=u=>{const tags=tg.split(',').map(x=>x.trim()).filter(Boolean).slice(0,10);run('admin_crm_set',{p_uid:u.id,p_status:stOf(u.id),p_tags:tags},'Saved')};
+ const chip=s=>({new:'bg-[#5aa2ff]/15 text-[#5aa2ff]',contacted:'bg-[#f5c451]/15 text-[#f5c451]',interested:'bg-[#a78bfa]/20 text-[#b79cff]',active:'bg-[#2ecc71]/15 text-[#2ecc71]',inactive:'bg-[#2a2636] text-[#8b95a5]',lost:'bg-[#ff4d4f]/15 text-[#ff6b6b]'})[s];
+ return html`<div><h1 class="text-xl font-semibold mb-1">CRM</h1><p class="text-sm text-[#8b95a5] mb-4">Follow your users: set a status, add tags and notes. Only admins see this.</p>
+ <div class="flex flex-wrap gap-2 mb-3"><input value=${q} onInput=${e=>setQ(e.target.value)} placeholder="Search name, email or tag" class=${inp+' w-64'}/>
+  <select value=${fs} onChange=${e=>setFs(e.target.value)} class=${inp}><option value="">All statuses</option>${CRM_ST.map(s=>html`<option key=${s} value=${s}>${s}</option>`)}</select><span class="self-center text-xs text-[#6d7685]">${list.length} user(s)</span></div>
+ <div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${['User','Status','Tags','KYC','Real balance','Wallet','Joined'].map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>
+ ${list.slice(0,300).map(u=>html`<tr key=${u.id} onClick=${()=>openU(u)} class="border-t border-[#1a1824] cursor-pointer hover:bg-[#171520]"><td class=${td}>${u.name} <span class="text-[#6d7685]">${u.email}</span></td><td class=${td}><span class=${'px-2 py-0.5 rounded text-xs '+chip(stOf(u.id))}>${stOf(u.id)}</span></td><td class=${td}>${tgOf(u.id).map(t=>html`<span key=${t} class="inline-block mr-1 px-1.5 py-0.5 rounded bg-[#241a45] text-[#b79cff] text-xs">${t}</span>`)}</td><td class=${td}>${(u.kyc||[]).filter(x=>x===2).length}/3</td><td class=${td}>${money(bal(u.id))}</td><td class=${td}>${money(+u.funded)}</td><td class=${td}>${new Date(u.created_at).toLocaleDateString('en-GB')}</td></tr>`)}</tbody></table></div>
+ ${sel&&html`<div class="fixed inset-0 z-40 bg-black/60 flex justify-end" onClick=${()=>setSel(null)}><div class="w-full max-w-md h-full bg-[#0e0d14] border-l border-[#2a2636] overflow-y-auto p-4" onClick=${e=>e.stopPropagation()}>
+  <div class="flex items-start justify-between"><div><div class="text-lg font-semibold">${sel.name}</div><div class="text-xs text-[#8b95a5]">${sel.email}</div></div><button onClick=${()=>setSel(null)} class="text-[#8b95a5] text-xl">✕</button></div>
+  <div class="grid grid-cols-3 gap-2 my-3 text-xs"><div class="rounded-lg bg-[#121019] p-2"><div class="text-[#6d7685]">Real balance</div><div class="num">${money(bal(sel.id))}</div></div><div class="rounded-lg bg-[#121019] p-2"><div class="text-[#6d7685]">Wallet</div><div class="num">${money(+sel.funded)}</div></div><div class="rounded-lg bg-[#121019] p-2"><div class="text-[#6d7685]">KYC</div><div class="num">${(sel.kyc||[]).filter(x=>x===2).length}/3 verified</div></div></div>
+  <label class="text-xs text-[#8b95a5]">Status</label><select value=${stOf(sel.id)} onChange=${e=>run('admin_crm_set',{p_uid:sel.id,p_status:e.target.value,p_tags:tgOf(sel.id)},'Status saved')} class=${inp+' w-full mb-3'}>${CRM_ST.map(s=>html`<option key=${s} value=${s}>${s}</option>`)}</select>
+  <label class="text-xs text-[#8b95a5]">Tags (comma separated, e.g. vip, ib-lead)</label><div class="flex gap-2 mb-4"><input value=${tg} onInput=${e=>setTg(e.target.value)} class=${inp+' flex-1'}/><button onClick=${()=>save(sel)} class="px-3 rounded bg-[#241a45] text-[#b79cff] text-sm">Save</button></div>
+  <label class="text-xs text-[#8b95a5]">Add a note</label><textarea value=${nt} onInput=${e=>setNt(e.target.value)} rows="3" class=${inp+' w-full'} placeholder="Called on 14 Dec, wants to deposit next week"></textarea>
+  <button onClick=${()=>{run('admin_crm_note',{p_uid:sel.id,p_note:nt},'Note added',()=>{setNt('');openU(sel)})}} class="mt-2 px-4 py-2 rounded-lg bg-[#8b5cf6] text-white text-sm font-semibold">Add note</button>
+  <div class="mt-4 space-y-2">${notes.length?notes.map(n=>html`<div key=${n.id} class="rounded-lg bg-[#121019] border border-[#1a1824] p-2.5 text-sm"><div class="whitespace-pre-wrap break-words">${n.note}</div><div class="text-[11px] text-[#6d7685] mt-1">${new Date(n.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div></div>`):html`<div class="text-xs text-[#6d7685]">No notes yet.</div>`}</div>
+ </div></div>`}</div>`;
+}
+
+function SupportAdmin({flash}){
+ const c=()=>DVX.client();
+ const [tk,setTk]=useState(null),[us,setUs]=useState({}),[fs,setFs]=useState('open'),[cur,setCur]=useState(null),[msgs,setMsgs]=useState([]),[rp,setRp]=useState('');
+ const load=async()=>{const s=c();if(!s)return;const r=await s.from('tickets').select('*').order('updated_at',{ascending:false}).limit(300);
+  if(r.error){flash('Run crm-setup.sql first ('+r.error.message+')');return setTk([])}
+  setTk(r.data||[]);const ids=[...new Set((r.data||[]).map(t=>t.uid))];if(ids.length){const p=await s.from('profiles').select('id,name,email').in('id',ids);const o={};(p.data||[]).forEach(x=>{o[x.id]=x});setUs(o)}};
+ const open=async t=>{setCur(t);const r=await c().from('ticket_messages').select('*').eq('ticket',t.id).order('created_at');setMsgs(r.data||[])};
+ useEffect(()=>{load();const id=setInterval(load,20000);return()=>clearInterval(id)},[]);
+ const run=async(fn,a,ok,after)=>{try{const r=await DVX.ibRpc(fn,a);if(r&&r.err)return flash(r.err);flash(ok);await load();after&&after()}catch(e){flash(e.message||'Failed')}};
+ if(!tk)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const list=tk.filter(t=>!fs||t.status===fs),n=tk.filter(t=>t.status==='open').length;
+ const inp='rounded bg-[#09090d] border border-[#2a2636] px-2 py-1.5 text-sm';
+ const col=s=>s==='open'?'bg-[#f5c451]/15 text-[#f5c451]':s==='answered'?'bg-[#2ecc71]/15 text-[#2ecc71]':'bg-[#2a2636] text-[#8b95a5]';
+ return html`<div><h1 class="text-xl font-semibold mb-1">Support tickets ${n?html`<span class="ml-2 px-2 py-0.5 rounded bg-[#f5c451]/15 text-[#f5c451] text-sm">${n} waiting</span>`:''}</h1><p class="text-sm text-[#8b95a5] mb-3">Users write from the terminal (Profile, Support). Open means the user is waiting for you.</p>
+ <div class="flex gap-2 mb-3">${[['open','Waiting'],['answered','Answered'],['closed','Closed'],['','All']].map(([v,l])=>html`<button key=${v} onClick=${()=>setFs(v)} class=${'px-3 py-1.5 rounded text-sm '+(fs===v?'bg-[#8b5cf6] text-white':'bg-[#1a1824] text-[#aab3c0]')}>${l}</button>`)}</div>
+ ${list.length?html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${['User','Subject','Status','Last update'].map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${list.map(t=>html`<tr key=${t.id} onClick=${()=>open(t)} class="border-t border-[#1a1824] cursor-pointer hover:bg-[#171520]"><td class=${td}>${(us[t.uid]||{}).name} <span class="text-[#6d7685]">${(us[t.uid]||{}).email}</span></td><td class=${td}>${t.subject}</td><td class=${td}><span class=${'px-2 py-0.5 rounded text-xs '+col(t.status)}>${t.status}</span></td><td class=${td}>${new Date(t.updated_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td></tr>`)}</tbody></table></div>`:html`<div class="p-8 text-center text-sm text-[#6d7685]">No tickets here</div>`}
+ ${cur&&html`<div class="fixed inset-0 z-40 bg-black/60 flex justify-end" onClick=${()=>setCur(null)}><div class="w-full max-w-md h-full bg-[#0e0d14] border-l border-[#2a2636] flex flex-col" onClick=${e=>e.stopPropagation()}>
+  <div class="p-4 border-b border-[#1a1824] flex items-start justify-between"><div><div class="font-semibold">${cur.subject}</div><div class="text-xs text-[#8b95a5]">${(us[cur.uid]||{}).name} · ${(us[cur.uid]||{}).email}</div></div><button onClick=${()=>setCur(null)} class="text-[#8b95a5] text-xl">✕</button></div>
+  <div class="flex-1 overflow-y-auto p-4 space-y-2">${msgs.map(m=>html`<div key=${m.id} class=${'max-w-[85%] rounded-xl px-3 py-2 text-sm '+(m.is_admin?'ml-auto bg-[#241a45]':'bg-[#121019] border border-[#1a1824]')}><div class="whitespace-pre-wrap break-words">${m.body}</div><div class="text-[10px] text-[#6d7685] mt-1">${m.is_admin?'You':'User'} · ${new Date(m.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div></div>`)}</div>
+  <div class="p-3 border-t border-[#1a1824]"><textarea value=${rp} onInput=${e=>setRp(e.target.value)} rows="3" class=${inp+' w-full'} placeholder="Write a reply"></textarea>
+   <div class="flex gap-2 mt-2"><button onClick=${()=>run('admin_ticket_reply',{p_id:cur.id,p_body:rp},'Reply sent',()=>{setRp('');open({...cur,status:'answered'})})} class="px-4 py-2 rounded-lg bg-[#8b5cf6] text-white text-sm font-semibold">Send reply</button>
+   ${cur.status!=='closed'?html`<button onClick=${()=>run('admin_ticket_status',{p_id:cur.id,p_status:'closed'},'Ticket closed',()=>setCur(null))} class="px-4 py-2 rounded-lg bg-[#2a2636] text-sm">Close ticket</button>`:html`<button onClick=${()=>run('admin_ticket_status',{p_id:cur.id,p_status:'open'},'Ticket re-opened',()=>setCur(null))} class="px-4 py-2 rounded-lg bg-[#2a2636] text-sm">Re-open</button>`}</div></div>
+ </div></div>`}</div>`;
+}
+
 function ExposureAdmin({flash}){
  const [rows,setRows]=useState(null),[pr,setPr]=useState({px:{},src:{}}),[demo,setDemo]=useState(false);
  const load=async()=>{try{const r=await DVX.ibRpc('admin_exposure_rows');setRows(r||[])}catch(e){flash('Run exposure-setup.sql first ('+(e.message||e)+')');setRows([])}setPr(await adminPrices())};
@@ -454,7 +514,7 @@ function App(){
  const Empty=t=>html`<div class="p-8 text-center text-sm text-[#6d7685]">${t}</div>`;
  const Tbl=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
- const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['ib','IB / Partners'],['risk','Risk monitor'],['bonus','Bonus'],['expo','Exposure'],['health','System health'],['audit','Audit log']];
+ const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['ib','IB / Partners'],['risk','Risk monitor'],['bonus','Bonus'],['crm','CRM'],['support','Support'],['expo','Exposure'],['health','System health'],['audit','Audit log']];
  const total=users.reduce((a,u)=>a+(u.funded||0),0)+accts.filter(a=>a.kind==='real'&&!a.archived).reduce((x,a)=>x+a.bal,0);
  const fl=users.filter(u=>!q||(u.name+u.email+u.acct).toLowerCase().includes(q.toLowerCase()));
  const su=sel&&users.find(u=>u.id===sel);
@@ -503,6 +563,8 @@ function App(){
     ${tab==='ib'&&html`<${IBAdmin} flash=${flash}/>`}
     ${tab==='risk'&&html`<${RiskAdmin} flash=${flash}/>`}
     ${tab==='bonus'&&html`<${BonusAdmin} flash=${flash}/>`}
+    ${tab==='crm'&&html`<${CRMAdmin} flash=${flash}/>`}
+    ${tab==='support'&&html`<${SupportAdmin} flash=${flash}/>`}
     ${tab==='expo'&&html`<${ExposureAdmin} flash=${flash}/>`}
     ${tab==='health'&&html`<${HealthAdmin} flash=${flash}/>`}
     ${tab==='audit'&&html`<div><h1 class="text-xl font-semibold mb-1">Audit log</h1><p class="text-sm text-[#8b95a5] mb-4">Every admin action on money, KYC and user locks is recorded here and cannot be edited from this page.</p>
