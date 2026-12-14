@@ -237,6 +237,58 @@ const ADMIN_2FA=false;
 function Root(){const [,t]=useState(0);return (!ADMIN_2FA||DVX.aal()==='aal2')?html`<${App}/>`:html`<${Gate} done=${()=>t(n=>n+1)}/>`}
 
 
+function BonusAdmin({flash}){
+ const c=()=>window.DVX&&DVX.client&&DVX.client();
+ const [st,setSt]=useState(null),[led,setLed]=useState([]),[us,setUs]=useState([]),[ac,setAc]=useState([]),[f,setF]=useState({}),[gu,setGu]=useState(''),[ga,setGa]=useState(''),[amt,setAmt]=useState(''),[note,setNote]=useState(''),[ra,setRa]=useState({});
+ const load=async()=>{const s=c();if(!s)return;
+  const a=await s.from('bonus_settings').select('*').eq('id',1).maybeSingle();if(a.error){flash('Run bonus-setup.sql first ('+a.error.message+')');return setSt({})}
+  setSt(a.data);setF({en:a.data.enabled,pct:a.data.deposit_pct,min:a.data.min_deposit,max:a.data.max_per_user,first:a.data.first_only});
+  const l=await s.from('bonus_ledger').select('*').order('created_at',{ascending:false}).limit(200);setLed(l.data||[]);
+  const u=await s.from('profiles').select('id,name,email').order('created_at',{ascending:false}).limit(500);setUs(u.data||[]);
+  const k=await s.from('accounts').select('id,uid,acct_no,kind,name,archived,invested,pnl,bonus').eq('kind','real').eq('archived',false);setAc(k.data||[])};
+ useEffect(()=>{load()},[]);
+ const rpc=async(fn,a,ok)=>{try{const r=await DVX.ibRpc(fn,a);if(r&&r.err)return flash(r.err);flash(ok);load()}catch(e){flash(e.message||'Failed')}};
+ const nm=id=>{const u=us.find(x=>x.id===id);return u?u.name+' ('+u.email+')':id};
+ const acn=id=>{const a=ac.find(x=>x.id===id);return a?'#'+a.acct_no:''};
+ if(!st)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const inp='rounded bg-[#09090d] border border-[#2a2636] px-2 py-1.5 num text-sm';
+ const myAc=ac.filter(a=>a.uid===gu);
+ const withB=ac.filter(a=>(+a.bonus)>0);
+ return html`<div><h1 class="text-xl font-semibold mb-1">Trading bonus</h1><p class="text-sm text-[#8b95a5] mb-4">The bonus is added to the account balance and can only be used to trade. It can never be withdrawn. Moving money out removes bonus in proportion.</p>
+ <h2 class="font-semibold mb-2">Deposit bonus (automatic)</h2>
+ <div class="rounded-xl bg-[#121019] border border-[#2a2636] p-4 mb-5 grid gap-3 sm:grid-cols-2">
+  <label class="flex items-center gap-2 text-sm"><input type="checkbox" checked=${!!f.en} onChange=${e=>setF({...f,en:e.target.checked})}/> Bonus is ON</label>
+  <label class="flex items-center gap-2 text-sm"><input type="checkbox" checked=${!!f.first} onChange=${e=>setF({...f,first:e.target.checked})}/> Only the first transfer to a real account</label>
+  <label class="text-sm">Bonus %<br/><input value=${f.pct??''} onInput=${e=>setF({...f,pct:e.target.value})} class=${inp+' w-28'}/></label>
+  <label class="text-sm">Minimum transfer ($)<br/><input value=${f.min??''} onInput=${e=>setF({...f,min:e.target.value})} class=${inp+' w-28'}/></label>
+  <label class="text-sm">Maximum bonus per user ($)<br/><input value=${f.max??''} onInput=${e=>setF({...f,max:e.target.value})} class=${inp+' w-28'}/></label>
+  <div class="flex items-end"><button onClick=${()=>{const p=parseFloat(f.pct),mi=parseFloat(f.min),mx=parseFloat(f.max);if(!(p>=0&&p<=100&&mi>=0&&mx>=0))return flash('Check the numbers (percent 0 to 100).');rpc('admin_bonus_settings',{p_enabled:!!f.en,p_pct:p,p_min:mi,p_max:mx,p_first:!!f.first},'Bonus settings saved')}} class="px-4 py-2 rounded-lg bg-[#8b5cf6] text-white text-sm font-semibold">Save settings</button></div>
+ </div>
+ <h2 class="font-semibold mb-2">Give a bonus manually</h2>
+ <div class="rounded-xl bg-[#121019] border border-[#2a2636] p-4 mb-5 flex flex-wrap gap-2 items-end">
+  <label class="text-sm">User<br/><select value=${gu} onChange=${e=>{setGu(e.target.value);setGa('')}} class=${inp+' w-64'}><option value="">Choose</option>${us.map(u=>html`<option key=${u.id} value=${u.id}>${u.name} (${u.email})</option>`)}</select></label>
+  <label class="text-sm">Real account<br/><select value=${ga} onChange=${e=>setGa(e.target.value)} class=${inp+' w-40'}><option value="">Choose</option>${myAc.map(a=>html`<option key=${a.id} value=${a.id}>#${a.acct_no} ${a.name}</option>`)}</select></label>
+  <label class="text-sm">Amount ($)<br/><input value=${amt} onInput=${e=>setAmt(e.target.value)} class=${inp+' w-24'}/></label>
+  <label class="text-sm">Note<br/><input value=${note} onInput=${e=>setNote(e.target.value)} class=${inp+' w-48'}/></label>
+  <button onClick=${()=>{const n=parseFloat(amt);if(!ga||!(n>0))return flash('Choose an account and an amount.');if(!confirm('Give $'+n+' bonus?'))return;rpc('admin_bonus_grant',{p_acct:ga,p_amt:n,p_note:note},'Bonus added');setAmt('');setNote('')}} class="px-4 py-2 rounded-lg bg-[#8b5cf6] text-white text-sm font-semibold">Give bonus</button>
+ </div>
+ <h2 class="font-semibold mb-2">Accounts holding bonus</h2>
+ ${withB.length?html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto mb-5"><table class="w-full text-sm"><thead><tr>${['User','Account','Balance','Bonus','Take back'].map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${withB.map(a=>html`<tr key=${a.id} class="border-t border-[#1a1824]"><td class=${td}>${nm(a.uid)}</td><td class=${td}>#${a.acct_no}</td><td class=${td}>${money(+a.invested+ +a.pnl)}</td><td class=${td}>${money(Math.min(+a.bonus,Math.max(+a.invested+ +a.pnl,0)))}</td><td class=${td}><input value=${ra[a.id]||''} onInput=${e=>setRa({...ra,[a.id]:e.target.value})} class=${inp+' w-20 mr-2'} placeholder="$"/><button onClick=${()=>{const n=parseFloat(ra[a.id]);if(!(n>0))return flash('Enter an amount.');if(!confirm('Take back $'+n+' bonus?'))return;rpc('admin_bonus_remove',{p_acct:a.id,p_amt:n},'Bonus removed')}} class="px-2 py-1 rounded bg-[#ff4d4f]/20 text-[#ff6b6b] text-xs">Remove</button></td></tr>`)}</tbody></table></div>`:html`<div class="p-6 text-center text-sm text-[#6d7685] mb-5">No account holds a bonus</div>`}
+ <h2 class="font-semibold mb-2">Bonus history</h2>
+ ${led.length?html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${['Time','User','Account','Type','Amount','Note'].map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${led.map(l=>html`<tr key=${l.id} class="border-t border-[#1a1824]"><td class=${td}>${new Date(l.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td class=${td}>${nm(l.uid)}</td><td class=${td}>${acn(l.acct)}</td><td class=${td}>${l.kind}</td><td class=${td+(l.amount>=0?' text-[#2ecc71]':' text-[#ff6b6b]')}>${money(+l.amount)}</td><td class=${td}>${l.note}</td></tr>`)}</tbody></table></div>`:html`<div class="p-6 text-center text-sm text-[#6d7685]">No bonus yet</div>`}
+ </div>`;
+}
+
+function RiskAdmin({flash}){
+ const [d,setD]=useState(null);
+ const load=async()=>{try{setD(await DVX.ibRpc('admin_risk'))}catch(e){flash('Run ib-guard.sql first ('+(e.message||e)+')');setD([])}};
+ useEffect(()=>{load()},[]);
+ const lock=async u=>{const r=await DVX.adminFreeze(u.uid,!u.frozen);if(r&&r.err)return flash(r.err);flash(u.frozen?'Trading unlocked':'Trading locked for '+u.name);load()};
+ if(!d)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ return html`<div><h1 class="text-xl font-semibold mb-1">Trader risk monitor</h1><p class="text-sm text-[#8b95a5] mb-4">Real-account trades of the last 30 days. Flags are automatic and only a signal: check the trader, then lock if needed. Scalper = more than half the trades held under 60 s. Hedger = 3+ overlapping opposite trades. Lot churn = 20+ lots with almost no P/L. Big winner = profit above $500 and above the deposit. New + heavy loss = account under 14 days old that lost 50% or more of the deposit.</p>
+ ${d.length?html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${['Trader','Trades','Win %','Lots','P/L','Deposit in accounts','Under 60 s','Hedged','Flags',''].map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${d.map(u=>html`<tr key=${u.uid} class="border-t border-[#1a1824]"><td class=${td}>${u.name} <span class="text-[#6d7685]">${u.email}</span></td><td class=${td}>${u.n}</td><td class=${td}>${Math.round(u.wins/u.n*100)}%</td><td class=${td}>${(+u.lots).toFixed(2)}</td><td class=${td+(u.pnl>=0?' text-[#2ecc71]':' text-[#ff6b6b]')}>${money(+u.pnl)}</td><td class=${td}>${money(+u.inv)}</td><td class=${td}>${u.short_n}</td><td class=${td}>${u.hedged}</td><td class=${td}>${(u.flags||[]).map(f=>html`<span key=${f} class="inline-block mr-1 px-2 py-0.5 rounded bg-[#f5c451]/15 text-[#f5c451] text-xs">${f}</span>`)}</td><td class=${td}><button onClick=${()=>lock(u)} class="px-2 py-1 rounded bg-[#241a45] text-[#b79cff] text-xs">${u.frozen?'Unlock':'Lock trading'}</button></td></tr>`)}</tbody></table></div>`:html`<div class="p-8 text-center text-sm text-[#6d7685]">No real trades in the last 30 days</div>`}</div>`;
+}
+
 function IBAdmin({flash}){
  const TblI=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
  const EmptyI=t=>html`<div class="p-6 text-center text-sm text-[#6d7685]">${t}</div>`;
@@ -329,7 +381,7 @@ function App(){
  const Empty=t=>html`<div class="p-8 text-center text-sm text-[#6d7685]">${t}</div>`;
  const Tbl=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
- const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['ib','IB / Partners'],['audit','Audit log']];
+ const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['ib','IB / Partners'],['risk','Risk monitor'],['bonus','Bonus'],['audit','Audit log']];
  const total=users.reduce((a,u)=>a+(u.funded||0),0)+accts.filter(a=>a.kind==='real'&&!a.archived).reduce((x,a)=>x+a.bal,0);
  const fl=users.filter(u=>!q||(u.name+u.email+u.acct).toLowerCase().includes(q.toLowerCase()));
  const su=sel&&users.find(u=>u.id===sel);
@@ -376,6 +428,8 @@ function App(){
 
     ${tab==='dqr'&&html`<${DepQR} flash=${flash}/>`}
     ${tab==='ib'&&html`<${IBAdmin} flash=${flash}/>`}
+    ${tab==='risk'&&html`<${RiskAdmin} flash=${flash}/>`}
+    ${tab==='bonus'&&html`<${BonusAdmin} flash=${flash}/>`}
     ${tab==='audit'&&html`<div><h1 class="text-xl font-semibold mb-1">Audit log</h1><p class="text-sm text-[#8b95a5] mb-4">Every admin action on money, KYC and user locks is recorded here and cannot be edited from this page.</p>
      ${audit.length?Tbl(['Time','Admin','Action','Target','Details'],audit.map(a=>html`<tr key=${a.id} class="border-t border-[#1a1824]"><td class=${td}>${a.time}</td><td class=${td}>${a.admin}</td><td class=${td+' font-medium'}>${a.action.replace(/_/g,' ')}</td><td class=${td}>${a.target}</td><td class=${td+' text-[#8b95a5]'}>${Object.entries(a.detail||{}).map(([k,v])=>k+': '+(k==='user'?(uOf(v).name||v):v)).join(', ')}</td></tr>`)):Empty('No admin actions recorded yet.')}</div>`}
     ${tab==='trades'&&html`<div><h1 class="text-xl font-semibold mb-1">Trades</h1><p class="text-sm text-[#8b95a5] mb-4">Saved every few seconds from each user's open terminal. These are the client's own reported trades, so treat large profits with care before approving a withdrawal.</p>
