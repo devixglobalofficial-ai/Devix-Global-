@@ -36,7 +36,7 @@ window.DEVIX_CONFIG={
  const EMPTY=()=>({me:null,users:[],tx:[],accts:[],events:[],audit:[],aal:'aal1',next:'aal1',totp:null});
  let sb=null,C=EMPTY(),busy=0;
  const U=r=>({id:r.id,role:r.role,name:r.name,email:r.email,acct:r.acct,funded:+r.funded,kyc:r.kyc||[0,0,0],frozen:!!r.frozen,rev:r.rev||0,joined:fmt(r.created_at)});
- const T=r=>({id:r.id,uid:r.uid,ref:r.ref,type:r.type,method:r.method,amt:+r.amt,status:r.status,time:fmt(r.created_at)});
+ const T=r=>({id:r.id,uid:r.uid,ref:r.ref,type:r.type,method:r.method,amt:+r.amt,status:r.status,time:fmt(r.created_at),rel:r.release_at||null,flags:r.review||[]});
  const A=r=>({id:r.id,uid:r.uid,no:r.acct_no,kind:r.kind,name:r.name,lev:r.leverage,invested:+r.invested,pnl:+r.pnl,bal:+r.invested+ +r.pnl,pos:r.pos||[],pend:r.pend||[],hist:r.hist||[],al:r.al||[],archived:!!r.archived,created:fmt(r.created_at)});
  const E=r=>({id:r.id,uid:r.uid,device:r.device,time:fmt(r.created_at),ended:r.ended_at?fmt(r.ended_at):null});
  const AU=r=>({id:r.id,admin:r.admin_email||'',action:r.action,target:r.target,detail:r.detail||{},time:fmt(r.created_at)});
@@ -342,6 +342,32 @@ function FinanceAdmin({flash}){
  </div>`;
 }
 
+function NoticeAdmin({flash}){
+ const c=()=>DVX.client();
+ const [rows,setRows]=useState(null),[us,setUs]=useState([]),[rd,setRd]=useState({}),[to,setTo]=useState(''),[ti,setTi]=useState(''),[bo,setBo]=useState(''),[kd,setKd]=useState('info'),[dy,setDy]=useState('14');
+ const load=async()=>{const s=c();if(!s)return;const r=await s.from('notices').select('*').order('created_at',{ascending:false}).limit(100);
+  if(r.error){flash('Run notices-setup.sql first ('+r.error.message+')');return setRows([])}
+  setRows(r.data||[]);const u=await s.from('profiles').select('id,name,email').eq('role','user').order('created_at',{ascending:false}).limit(500);setUs(u.data||[]);
+  const g=await s.from('notice_reads').select('notice');const o={};(g.data||[]).forEach(x=>{o[x.notice]=(o[x.notice]||0)+1});setRd(o)};
+ useEffect(()=>{load()},[]);
+ const run=async(fn,a,ok,after)=>{try{const r=await DVX.ibRpc(fn,a);if(r&&r.err)return flash(r.err);flash(ok);await load();after&&after()}catch(e){flash(e.message||'Failed')}};
+ if(!rows)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const inp='rounded bg-[#09090d] border border-[#2a2636] px-2 py-1.5 text-sm';
+ const nm=id=>{if(!id)return 'Everyone';const u=us.find(x=>x.id===id);return u?u.name+' ('+u.email+')':'one user'};
+ const col=k=>k==='warning'?'bg-[#f5c451]/15 text-[#f5c451]':k==='promo'?'bg-[#a78bfa]/20 text-[#b79cff]':'bg-[#5aa2ff]/15 text-[#5aa2ff]';
+ const now=Date.now(),live=n=>!n.expires_at||new Date(n.expires_at).getTime()>now;
+ return html`<div><h1 class="text-xl font-semibold mb-1">Notifications</h1><p class="text-sm text-[#8b95a5] mb-4">Send an announcement to every user, or a message to one user. Users see it in the terminal (Profile, Notifications). A Warning also shows as a banner until the user reads it.</p>
+ <div class="rounded-xl bg-[#121019] border border-[#2a2636] p-4 mb-5 grid gap-3">
+  <div class="flex flex-wrap gap-2"><label class="text-sm">To<br/><select value=${to} onChange=${e=>setTo(e.target.value)} class=${inp+' w-64'}><option value="">Everyone</option>${us.map(u=>html`<option key=${u.id} value=${u.id}>${u.name} (${u.email})</option>`)}</select></label>
+   <label class="text-sm">Type<br/><select value=${kd} onChange=${e=>setKd(e.target.value)} class=${inp}><option value="info">Info</option><option value="warning">Warning (banner)</option><option value="promo">Offer</option></select></label>
+   <label class="text-sm">Show for (days, 0 = always)<br/><input value=${dy} onInput=${e=>setDy(e.target.value)} class=${inp+' w-24'}/></label></div>
+  <label class="text-sm">Title<br/><input value=${ti} onInput=${e=>setTi(e.target.value)} maxlength="120" class=${inp+' w-full'} placeholder="Gold market closed this weekend"/></label>
+  <label class="text-sm">Message<br/><textarea value=${bo} onInput=${e=>setBo(e.target.value)} maxlength="1000" rows="3" class=${inp+' w-full'}></textarea></label>
+  <div><button onClick=${()=>{if(!confirm('Send to '+nm(to||null)+'?'))return;run('admin_notice_send',{p_uid:to||null,p_title:ti,p_body:bo,p_kind:kd,p_days:parseInt(dy)||0},'Sent',()=>{setTi('');setBo('')})}} class="px-4 py-2 rounded-lg bg-[#8b5cf6] text-white text-sm font-semibold">Send</button></div></div>
+ <h2 class="font-semibold mb-2">Sent</h2>
+ ${rows.length?html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${['Time','To','Type','Title','Read by','Status',''].map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows.map(n=>html`<tr key=${n.id} class="border-t border-[#1a1824]"><td class=${td}>${new Date(n.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td class=${td}>${nm(n.uid)}</td><td class=${td}><span class=${'px-2 py-0.5 rounded text-xs '+col(n.kind)}>${n.kind}</span></td><td class=${td}>${n.title}</td><td class=${td}>${rd[n.id]||0}</td><td class=${td}>${live(n)?'showing':'hidden'}</td><td class=${td}>${live(n)&&html`<button onClick=${()=>run('admin_notice_expire',{p_id:n.id},'Hidden from users')} class="px-2 py-1 rounded bg-[#2a2636] text-xs">Hide</button>`}</td></tr>`)}</tbody></table></div>`:html`<div class="p-6 text-center text-sm text-[#6d7685]">Nothing sent yet</div>`}</div>`;
+}
+
 function ExposureAdmin({flash}){
  const [rows,setRows]=useState(null),[pr,setPr]=useState({px:{},src:{}}),[demo,setDemo]=useState(false);
  const load=async()=>{try{const r=await DVX.ibRpc('admin_exposure_rows');setRows(r||[])}catch(e){flash('Run exposure-setup.sql first ('+(e.message||e)+')');setRows([])}setPr(await adminPrices())};
@@ -402,6 +428,39 @@ function HealthAdmin({flash}){
  <p class="text-xs text-[#6d7685] mt-4">Green: fresh. Yellow: slow or closed. Red: stale or missing. The engine refuses trades on a price older than 15 s. If the engine row is red while it should be on, check Railway.</p>
  </div>`;
 }
+
+function WdRulesAdmin({flash}){
+ const c=()=>window.DVX&&DVX.client&&DVX.client();
+ const [st,setSt]=useState(null),[f,setF]=useState({}),[us,setUs]=useState([]),[ov,setOv]=useState([]),[gu,setGu]=useState(''),[gl,setGl]=useState(''),[gt,setGt]=useState(false),[gn,setGn]=useState('');
+ const load=async()=>{const s=c();if(!s)return;
+  const a=await s.from('withdraw_settings').select('*').eq('id',1).maybeSingle();if(a.error){flash('Run withdraw-rules-setup.sql first ('+a.error.message+')');return setSt({})}
+  setSt(a.data);setF({en:a.data.enabled,min:a.data.min_amt,max:a.data.max_amt,day:a.data.daily_limit,cnt:a.data.daily_count,hold:a.data.hold_days,tr:a.data.min_trades,rev:a.data.review_amt,dl:a.data.delay_hours});
+  const u=await s.from('profiles').select('id,name,email').order('created_at',{ascending:false}).limit(500);setUs(u.data||[]);
+  const o=await s.from('withdraw_user').select('*').order('updated_at',{ascending:false});setOv(o.data||[])};
+ useEffect(()=>{load()},[]);
+ const rpc=async(fn,a,ok)=>{try{const r=await DVX.ibRpc(fn,a);if(r&&r.err)return flash(r.err);flash(ok);load()}catch(e){flash(e.message||'Failed')}};
+ const nm=id=>{const u=us.find(x=>x.id===id);return u?u.name+' ('+u.email+')':id};
+ if(!st)return html`<div class="p-6 text-sm text-[#8b95a5]">Loading...</div>`;
+ const inp='rounded bg-[#09090d] border border-[#2a2636] px-2 py-1.5 num text-sm';
+ const fld=(l,k,w)=>html`<label class="text-sm">${l}<br/><input value=${f[k]??''} onInput=${e=>setF({...f,[k]:e.target.value})} class=${inp+' '+(w||'w-28')}/></label>`;
+ return html`<div><h1 class="text-xl font-semibold mb-1">Withdrawal rules</h1><p class="text-sm text-[#8b95a5] mb-4">Every withdrawal is already approved by you. These rules add limits, a waiting period after the first deposit, a safety delay before you can approve, and risk flags in the Deposits and withdrawals tab. Strict values are set by default.</p>
+ <div class="rounded-xl bg-[#121019] border border-[#2a2636] p-4 mb-5 grid gap-3 sm:grid-cols-3">
+  <label class="flex items-center gap-2 text-sm sm:col-span-3"><input type="checkbox" checked=${!!f.en} onChange=${e=>setF({...f,en:e.target.checked})}/> Withdrawals are ON (turn off to pause all withdrawal requests)</label>
+  ${fld('Minimum per request ($)','min')}${fld('Maximum per request ($)','max')}${fld('Limit per 24 hours ($)','day')}
+  ${fld('Requests per 24 hours','cnt')}${fld('Days to wait after first deposit','hold')}${fld('Trades needed on a real account','tr')}
+  ${fld('Mark as LARGE from ($)','rev')}${fld('Safety delay before approval (hours)','dl')}
+  <div class="flex items-end"><button onClick=${()=>{const n=k=>parseFloat(f[k]);if([n('min'),n('max'),n('day'),n('cnt'),n('hold'),n('tr'),n('rev'),n('dl')].some(v=>isNaN(v)))return flash('Fill every number.');rpc('admin_withdraw_settings',{p_enabled:!!f.en,p_min:n('min'),p_max:n('max'),p_daily:n('day'),p_count:Math.round(n('cnt')),p_hold:Math.round(n('hold')),p_trades:Math.round(n('tr')),p_review:n('rev'),p_delay:Math.round(n('dl'))},'Rules saved')}} class="px-4 py-2 rounded bg-[#8b5cf6] text-white text-sm font-medium">Save rules</button></div>
+ </div>
+ <h2 class="font-semibold mb-2">Trusted users and personal limits</h2>
+ <p class="text-xs text-[#8b95a5] mb-2">A trusted user skips the waiting period and the minimum trades. The 24-hour limit, the amount limits and your approval still apply.</p>
+ <div class="rounded-xl bg-[#121019] border border-[#2a2636] p-4 mb-3 flex flex-wrap gap-2 items-end">
+  <label class="text-sm">User<br/><select value=${gu} onChange=${e=>setGu(e.target.value)} class=${inp+' w-64'}><option value="">Choose</option>${us.map(u=>html`<option key=${u.id} value=${u.id}>${u.name} (${u.email})</option>`)}</select></label>
+  <label class="text-sm">24h limit ($, empty = default)<br/><input value=${gl} onInput=${e=>setGl(e.target.value)} class=${inp+' w-28'}/></label>
+  <label class="flex items-center gap-2 text-sm pb-2"><input type="checkbox" checked=${gt} onChange=${e=>setGt(e.target.checked)}/> Trusted</label>
+  <label class="text-sm">Note<br/><input value=${gn} onInput=${e=>setGn(e.target.value)} class=${inp+' w-44'}/></label>
+  <button onClick=${()=>{if(!gu)return flash('Choose a user.');const l=gl.trim()===''?null:parseFloat(gl);if(l!==null&&!(l>0))return flash('Enter a valid limit.');rpc('admin_withdraw_user',{p_uid:gu,p_daily:l,p_trusted:gt,p_note:gn},'Saved')}} class="px-4 py-2 rounded bg-[#8b5cf6] text-white text-sm font-medium">Save</button></div>
+ ${ov.length?html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${['User','24h limit','Trusted','Note'].map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${ov.map(o=>html`<tr key=${o.uid} class="border-t border-[#1a1824]"><td class=${td}>${nm(o.uid)}</td><td class=${td}>${o.daily_limit==null?'default':money(+o.daily_limit)}</td><td class=${td}>${o.trusted?'Yes':'No'}</td><td class=${td+' whitespace-normal'}>${o.note}</td></tr>`)}</tbody></table></div>`:html`<div class="text-sm text-[#6d7685]">No personal rules yet.</div>`}
+ </div>`}
 
 function BonusAdmin({flash}){
  const c=()=>window.DVX&&DVX.client&&DVX.client();
@@ -547,7 +606,7 @@ function App(){
  const Empty=t=>html`<div class="p-8 text-center text-sm text-[#6d7685]">${t}</div>`;
  const Tbl=(heads,rows)=>html`<div class="rounded-xl bg-[#121019] border border-[#2a2636] overflow-x-auto"><table class="w-full text-sm"><thead><tr>${heads.map(h=>html`<th key=${h} class=${th}>${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
- const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['ib','IB / Partners'],['risk','Risk monitor'],['bonus','Bonus'],['crm','CRM'],['support','Support'],['fin','Finance'],['expo','Exposure'],['health','System health'],['audit','Audit log']];
+ const tabs=[['over','Overview'],['users','Users',users.length],['fund','Deposits and withdrawals',pend.length],['kyc','KYC review',kycQ.length],['trades','Trades',openPos.length],['dqr','Deposit methods'],['ib','IB / Partners'],['risk','Risk monitor'],['bonus','Bonus'],['wdr','Withdrawal rules'],['crm','CRM'],['notice','Notifications'],['support','Support'],['fin','Finance'],['expo','Exposure'],['health','System health'],['audit','Audit log']];
  const total=users.reduce((a,u)=>a+(u.funded||0),0)+accts.filter(a=>a.kind==='real'&&!a.archived).reduce((x,a)=>x+a.bal,0);
  const fl=users.filter(u=>!q||(u.name+u.email+u.acct).toLowerCase().includes(q.toLowerCase()));
  const su=sel&&users.find(u=>u.id===sel);
@@ -586,7 +645,7 @@ function App(){
     </div>`}
 
     ${tab==='fund'&&html`<div><h1 class="text-xl font-semibold mb-1">Deposits and withdrawals</h1><p class="text-sm text-[#8b95a5] mb-4">Approving a deposit adds the amount to the user's wallet. Rejecting a withdrawal returns the held amount.</p>
-     ${tx.filter(t=>t.type!=='Adjustment').length?Tbl(['Time','User','Type','Method','Slip / UTR','Amount','Status',''],tx.filter(t=>t.type!=='Adjustment').map(t=>html`<tr key=${t.id} class="border-t border-[#1a1824]"><td class=${td}>${t.time}</td><td class=${td}>${uOf(t.uid).name}</td><td class=${td}>${t.type}</td><td class=${td}>${t.method}</td><td class=${td}>${t.type==='Deposit'?(depP(t.id)?html`<span class="text-xs mr-2">${depP(t.id).utr||''}</span>${depP(t.id).path&&B('View slip',()=>openP(depP(t.id)))}`:html`<span class="text-xs text-[#ffb020]">No slip</span>`):'-'}</td><td class=${td+' '+cls(t.amt)}>${money(t.amt)}</td><td class=${td}>${chip(t.status)}</td><td class=${td+' space-x-2'}>${t.status==='Processing'&&B('Approve',()=>approve(t),'g')}${t.status==='Processing'&&B('Reject',()=>reject(t),'r')}</td></tr>`)):Empty('No requests yet.')}</div>`}
+     ${tx.filter(t=>t.type!=='Adjustment').length?Tbl(['Time','User','Type','Method','Slip / UTR','Amount','Review','Status',''],tx.filter(t=>t.type!=='Adjustment').map(t=>html`<tr key=${t.id} class="border-t border-[#1a1824]"><td class=${td}>${t.time}</td><td class=${td}>${uOf(t.uid).name}</td><td class=${td}>${t.type}</td><td class=${td}>${t.method}</td><td class=${td}>${t.type==='Deposit'?(depP(t.id)?html`<span class="text-xs mr-2">${depP(t.id).utr||''}</span>${depP(t.id).path&&B('View slip',()=>openP(depP(t.id)))}`:html`<span class="text-xs text-[#ffb020]">No slip</span>`):'-'}</td><td class=${td+' '+cls(t.amt)}>${money(t.amt)}</td><td class=${td+' whitespace-normal'}>${t.type==='Withdrawal'?html`${(t.flags||[]).map(f=>html`<span key=${f} class=${'inline-block mr-1 mb-1 px-1.5 py-0.5 rounded text-[10px] '+(f==='Large amount'||f==='New account'?'bg-[#ff4d4f]/15 text-[#ff7a7c]':'bg-[#f5c451]/15 text-[#f5c451]')}>${f}</span>`)}${t.status==='Processing'&&t.rel&&new Date(t.rel)>new Date()&&html`<div class="text-[10px] text-[#8b95a5]">Can be approved after ${new Date(t.rel).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div>`}`:'-'}</td><td class=${td}>${chip(t.status)}</td><td class=${td+' space-x-2'}>${t.status==='Processing'&&B('Approve',()=>approve(t),'g')}${t.status==='Processing'&&B('Reject',()=>reject(t),'r')}</td></tr>`)):Empty('No requests yet.')}</div>`}
 
     ${tab==='kyc'&&html`<div><h1 class="text-xl font-semibold mb-4">KYC review</h1>
      ${kycQ.length?Tbl(['User','Email','Step','Documents','Status',''],kycQ.map(({u,i})=>html`<tr key=${u.id+i} class="border-t border-[#1a1824]"><td class=${td+' font-medium'}>${u.name}</td><td class=${td}>${u.email}</td><td class=${td}>${STEPS[i]}</td><td class=${td}>${kycP(u.id,i)?html`<div class="text-xs text-[#aab3c0] mb-1 whitespace-normal">${kycInfo(kycP(u.id,i))}</div>${kycP(u.id,i).path&&B('View file',()=>openP(kycP(u.id,i)))}`:html`<span class="text-xs text-[#6d7685]">Nothing uploaded</span>`}</td><td class=${td}>${chip('Under review')}</td><td class=${td+' space-x-2'}>${B('Approve',()=>setK(u,i,2),'g')}${B('Reject',()=>setK(u,i,0),'r')}</td></tr>`)):Empty('Nothing waiting for review.')}
@@ -596,7 +655,9 @@ function App(){
     ${tab==='ib'&&html`<${IBAdmin} flash=${flash}/>`}
     ${tab==='risk'&&html`<${RiskAdmin} flash=${flash}/>`}
     ${tab==='bonus'&&html`<${BonusAdmin} flash=${flash}/>`}
+    ${tab==='wdr'&&html`<${WdRulesAdmin} flash=${flash}/>`}
     ${tab==='crm'&&html`<${CRMAdmin} flash=${flash}/>`}
+    ${tab==='notice'&&html`<${NoticeAdmin} flash=${flash}/>`}
     ${tab==='support'&&html`<${SupportAdmin} flash=${flash}/>`}
     ${tab==='fin'&&html`<${FinanceAdmin} flash=${flash}/>`}
     ${tab==='expo'&&html`<${ExposureAdmin} flash=${flash}/>`}
