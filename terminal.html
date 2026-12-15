@@ -37,7 +37,7 @@ window.DEVIX_CONFIG={
  const EMPTY=()=>({me:null,users:[],tx:[],accts:[],events:[],audit:[],aal:'aal1',next:'aal1',totp:null});
  let sb=null,C=EMPTY(),busy=0;
  const U=r=>({id:r.id,role:r.role,name:r.name,email:r.email,acct:r.acct,funded:+r.funded,kyc:r.kyc||[0,0,0],frozen:!!r.frozen,rev:r.rev||0,joined:fmt(r.created_at)});
- const T=r=>({id:r.id,uid:r.uid,ref:r.ref,type:r.type,method:r.method,amt:+r.amt,status:r.status,time:fmt(r.created_at)});
+ const T=r=>({id:r.id,uid:r.uid,ref:r.ref,type:r.type,method:r.method,amt:+r.amt,status:r.status,time:fmt(r.created_at),rel:r.release_at||null,flags:r.review||[]});
  const A=r=>({id:r.id,uid:r.uid,no:r.acct_no,kind:r.kind,name:r.name,lev:r.leverage,invested:+r.invested,pnl:+r.pnl,bal:+r.invested+ +r.pnl,pos:r.pos||[],pend:r.pend||[],hist:r.hist||[],al:r.al||[],archived:!!r.archived,created:fmt(r.created_at)});
  const E=r=>({id:r.id,uid:r.uid,device:r.device,time:fmt(r.created_at),ended:r.ended_at?fmt(r.ended_at):null});
  const AU=r=>({id:r.id,admin:r.admin_email||'',action:r.action,target:r.target,detail:r.detail||{},time:fmt(r.created_at)});
@@ -384,6 +384,129 @@ const fmtT=(t,tf,tz,full)=>{const D=new Date(t*1000),o=tz&&tz!=='local'?{timeZon
  if(full)return D.toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',...o});
  return tf>=86400?D.toLocaleDateString('en-GB',{day:'2-digit',month:'short',...o}):D.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',...o})};
 
+
+/* ===== My scripts: trader-written indicators and bots =====
+   Code runs in a sandboxed Web Worker: no network, no page access, no storage. It only gets candle data and returns numbers or orders. */
+const WSRC=[
+"['fetch','XMLHttpRequest','WebSocket','EventSource','importScripts','indexedDB','caches','BroadcastChannel','SharedWorker','Worker','navigator','localStorage'].forEach(function(k){try{Object.defineProperty(self,k,{value:undefined,configurable:false,writable:false})}catch(e){try{self[k]=undefined}catch(_){}}});",
+"var ta={",
+" sma:function(a,n){var o=[],s=0;for(var i=0;i<a.length;i++){s+=a[i];if(i>=n)s-=a[i-n];o.push(i>=n-1?s/n:null)}return o},",
+" ema:function(a,n){var k=2/(n+1),e=null,o=[];for(var i=0;i<a.length;i++){if(a[i]==null){o.push(null);continue}e=e==null?a[i]:a[i]*k+e*(1-k);o.push(i>=n-1?e:null)}return o},",
+" rma:function(a,n){var e=null,o=[];for(var i=0;i<a.length;i++){e=e==null?a[i]:(e*(n-1)+a[i])/n;o.push(i>=n-1?e:null)}return o},",
+" stdev:function(a,n){var o=[];for(var i=0;i<a.length;i++){if(i<n-1){o.push(null);continue}var s=a.slice(i-n+1,i+1),m=s.reduce(function(x,y){return x+y})/n;o.push(Math.sqrt(s.reduce(function(x,y){return x+(y-m)*(y-m)},0)/n))}return o},",
+" highest:function(a,n){var o=[];for(var i=0;i<a.length;i++)o.push(i<n-1?null:Math.max.apply(null,a.slice(i-n+1,i+1)));return o},",
+" lowest:function(a,n){var o=[];for(var i=0;i<a.length;i++)o.push(i<n-1?null:Math.min.apply(null,a.slice(i-n+1,i+1)));return o},",
+" rsi:function(a,n){n=n||14;var g=0,l=0,o=[];for(var i=0;i<a.length;i++){if(!i){o.push(null);continue}var d=a[i]-a[i-1];if(i<=n){g+=Math.max(d,0)/n;l+=Math.max(-d,0)/n}else{g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}o.push(i<n?null:l===0?100:100-100/(1+g/l))}return o},",
+" atr:function(C,n){n=n||14;var tr=C.map(function(c,i){return i?Math.max(c.h-c.l,Math.abs(c.h-C[i-1].c),Math.abs(c.l-C[i-1].c)):c.h-c.l});return ta.rma(tr,n)},",
+" bb:function(a,n,k){n=n||20;k=k||2;var m=ta.sma(a,n),s=ta.stdev(a,n);return{mid:m,up:m.map(function(v,i){return v==null?null:v+k*s[i]}),low:m.map(function(v,i){return v==null?null:v-k*s[i]})}},",
+" macd:function(a,f,s,g){f=f||12;s=s||26;g=g||9;var ef=ta.ema(a,f),es=ta.ema(a,s),m=ef.map(function(v,i){return v==null||es[i]==null?null:v-es[i]}),sg=ta.ema(m.map(function(v){return v==null?0:v}),g);return{macd:m,signal:sg,hist:m.map(function(v,i){return v==null||sg[i]==null?null:v-sg[i]})}},",
+" crossover:function(a,b,i){return i>0&&a[i]!=null&&b[i]!=null&&a[i-1]!=null&&b[i-1]!=null&&a[i-1]<=b[i-1]&&a[i]>b[i]},",
+" crossunder:function(a,b,i){return i>0&&a[i]!=null&&b[i]!=null&&a[i-1]!=null&&b[i-1]!=null&&a[i-1]>=b[i-1]&&a[i]<b[i]}",
+"};",
+"self.onmessage=function(e){var m=e.data;try{var f=new Function('C','P','ta','ctx','S',m.code);var S=m.S||{};var out=f(m.C,m.P||{},ta,m.ctx||{},S);self.postMessage({id:m.id,ok:true,out:out==null?null:out,S:S})}catch(err){try{self.postMessage({id:m.id,ok:false,err:String(err&&err.message||err)})}catch(_){}}};"
+].join('\n');
+function mkSbx(){let w=null,chain=Promise.resolve();
+ const start=()=>{const u=URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'}));w=new Worker(u)};
+ const once=(code,data,ms)=>new Promise(res=>{let done=false;
+  try{if(!w)start()}catch(e){return res({ok:false,err:'This browser cannot run scripts.'})}
+  const fin=r=>{if(done)return;done=true;clearTimeout(t);res(r)};
+  const t=setTimeout(()=>{try{w.terminate()}catch(e){}w=null;fin({ok:false,err:'The script took longer than '+(ms/1000)+' seconds and was stopped. Look for an endless loop.'})},ms);
+  w.onmessage=e=>fin(e.data);w.onerror=e=>{try{w.terminate()}catch(_){}w=null;fin({ok:false,err:(e&&e.message)||'Script error'})};
+  try{w.postMessage({...data,code})}catch(e){fin({ok:false,err:'The script data could not be read.'})}});
+ return{run(code,data,ms=2000){const p=chain.then(()=>once(code,data,ms));chain=p.catch(()=>{});return p},stop(){try{w&&w.terminate()}catch(e){}w=null}}}
+const SCRKEY=()=>'dvx_scripts_'+U.id;
+const SCR={list:null,subs:new Set(),st:{}};   /* st: live status of each script (errors, bot log) */
+const scrNote=()=>SCR.subs.forEach(f=>{try{f()}catch(e){}});
+const scrAll=()=>{if(!SCR.list){try{SCR.list=JSON.parse(localStorage.getItem(SCRKEY())||'[]')}catch(e){SCR.list=[]}if(!Array.isArray(SCR.list))SCR.list=[];SCR.list.forEach(s=>{if(s.kind==='bot')s.on=false})}return SCR.list};   /* bots always start switched off after a reload */
+const scrSave=l=>{SCR.list=l;try{localStorage.setItem(SCRKEY(),JSON.stringify(l))}catch(e){}scrNote()};
+const scrSub=f=>{SCR.subs.add(f);return()=>{SCR.subs.delete(f)}};
+const scrSt=(id,patch)=>{const o=SCR.st[id]||{log:[]};let ch=false;for(const k in patch)if(o[k]!==patch[k])ch=true;if(!ch)return;SCR.st[id]={...o,...patch};scrNote()};
+const scrLog=(id,t,bad)=>{const o=SCR.st[id]||{log:[]};SCR.st[id]={...o,log:[{t:new Date().toLocaleTimeString('en-GB'),m:t,bad:!!bad},...(o.log||[])].slice(0,25)};scrNote()};
+const SCR_TPL=[
+ {name:'SMA 50 and 200',kind:'ind',code:["const close=C.map(c=>c.c);","return {lines:[","  {name:'SMA 50',color:'#5aa2ff',data:ta.sma(close,50)},","  {name:'SMA 200',color:'#ff9f43',data:ta.sma(close,200)}","]};"].join('\n')},
+ {name:'RSI 14 (own pane)',kind:'ind',code:["const close=C.map(c=>c.c);","return {pane:'sub',lines:[{name:'RSI',color:'#b07cff',data:ta.rsi(close,14)}],levels:[30,70]};"].join('\n')},
+ {name:'Donchian channel 20',kind:'ind',code:["const hi=C.map(c=>c.h), lo=C.map(c=>c.l);","return {lines:[","  {name:'Upper',color:'#2ecc71',data:ta.highest(hi,20)},","  {name:'Lower',color:'#ff4d4f',data:ta.lowest(lo,20)}","]};"].join('\n')},
+ {name:'EMA 9/21 cross (arrows)',kind:'ind',code:["const close=C.map(c=>c.c), f=ta.ema(close,9), s=ta.ema(close,21), mk=[];","for(let i=1;i<C.length;i++){","  if(ta.crossover(f,s,i)) mk.push({i,pos:'below',text:'Buy',color:'#2ecc71'});","  if(ta.crossunder(f,s,i)) mk.push({i,pos:'above',text:'Sell',color:'#ff4d4f'});","}","return {lines:[{name:'EMA 9',color:'#d4af37',data:f},{name:'EMA 21',color:'#5aa2ff',data:s}],markers:mk};"].join('\n')},
+ {name:'EMA cross bot',kind:'bot',lots:0.01,code:["// Runs once when each candle closes. C = closed candles only.","const close=C.map(c=>c.c), n=C.length, i=n-1;","const f=ta.ema(close,9), s=ta.ema(close,21), a=ta.atr(C,14)[i];","if(a==null) return null;","if(ta.crossover(f,s,i)) return [{do:'closeSell'},{do:'buy',slDist:a*1.5,tpDist:a*3}];","if(ta.crossunder(f,s,i)) return [{do:'closeBuy'},{do:'sell',slDist:a*1.5,tpDist:a*3}];","return null;"].join('\n')},
+ {name:'RSI bounce bot',kind:'bot',lots:0.01,code:["const close=C.map(c=>c.c), i=C.length-1;","const r=ta.rsi(close,14), a=ta.atr(C,14)[i];","if(r[i]==null||a==null) return null;","// buy when RSI comes back up from oversold, sell when it falls from overbought","if(!ctx.hasPos && r[i-1]<30 && r[i]>=30) return {do:'buy',slDist:a*2,tpDist:a*3};","if(!ctx.hasPos && r[i-1]>70 && r[i]<=70) return {do:'sell',slDist:a*2,tpDist:a*3};","return null;"].join('\n')}
+];
+const SCR_DOC=[
+ ['Indicator','Return numbers per candle, or an object: {lines:[{name,color,data}], pane:"main"|"sub", levels:[30,70], markers:[{i,pos:"above"|"below",text,color}]}. data must have one value per candle (null while warming up).'],
+ ['Bot','Runs once per closed candle. Return null, one action or a list of actions: {do:"buy"|"sell"|"close"|"closeBuy"|"closeSell", lots, sl, tp, slDist, tpDist}. lots is optional and never above the Lots you set for the bot. A bot opens at most 3 positions and 20 orders per hour, only touches its own positions, and starts acting after the next candle closes. sl/tp are prices; slDist/tpDist are distances from the entry price.'],
+ ['Inputs','C = candles [{t,o,h,l,c}] (t in ms), P = {sym,tf}, ctx = {sym, bid, ask, hasPos, pos:[{side,lots,entry,pnl}], balance, free}, S = an object that keeps its values between runs (bots), ta = helpers.'],
+ ['ta helpers','ta.sma(a,n) ema rma stdev highest lowest rsi(a,n) atr(C,n) bb(a,n,k) macd(a,f,s,g) crossover(a,b,i) crossunder(a,b,i)'],
+ ['Limits','No internet, no access to your account or the page. A run is stopped after 2 seconds. Bots only run while this terminal is open.']];
+/* turn what an indicator returned into drawable series */
+const scrNorm=o=>{if(o==null)return null;if(Array.isArray(o))return{pane:'main',lines:[{name:'Line',color:'#d4af37',data:o}],levels:[],markers:[]};
+ if(typeof o!=='object')return null;
+ const ls=(Array.isArray(o.lines)?o.lines:[]).map((l,i)=>Array.isArray(l)?{name:'Line '+(i+1),color:'#d4af37',data:l}:l).filter(l=>l&&Array.isArray(l.data));
+ return{pane:o.pane==='sub'?'sub':'main',lines:ls.slice(0,6),levels:(Array.isArray(o.levels)?o.levels:[]).slice(0,6),markers:(Array.isArray(o.markers)?o.markers:[]).slice(0,200)}};
+const SCR_COL=['#d4af37','#5aa2ff','#ff9f43','#b07cff','#2ecc71','#ff4d4f'];
+const scrCandles=(sym,tf)=>{const a=CD[sym+tf]||[];return a.slice(-400).map(c=>({t:c.t,o:c.o,h:c.h,l:c.l,c:c.c}))};
+
+const prec0=s=>({type:'price',precision:M[s].d,minMove:Math.pow(10,-M[s].d)});
+
+function ScriptsModal({onClose,sym,tf,q}){
+ const [,fr]=useState(0);useEffect(()=>scrSub(()=>fr(n=>n+1)),[]);
+ const [d,setD]=useState(null),[tr,setTr]=useState(null),[doc,setDoc]=useState(false);
+ const list=scrAll(),inp='w-full bg-[#09090d] border border-[#2a2636] rounded-lg px-3 py-2 text-sm outline-none focus:border-[#8b5cf6]';
+ const upd=(id,p)=>scrSave(scrAll().map(s=>s.id===id?{...s,...p}:s));
+ const mkNew=t=>setD({id:uid(),name:t?t.name:'My script',kind:t?t.kind:'ind',code:t?t.code:"// C = candles, ta = helpers. Return lines to draw.\nconst close=C.map(c=>c.c);\nreturn {lines:[{name:'SMA 20',color:'#d4af37',data:ta.sma(close,20)}]};",sym,tf:60,lots:t&&t.lots||0.01,real:false,on:false,v:0});setTr(null);
+ const tog=s=>{if(s.kind==='bot'&&!s.on){if(s.real&&!window.confirm('This bot can place REAL-money trades by itself while this terminal is open. Start it?'))return;scrSt(s.id,{status:'Starting…',err:''});scrLog(s.id,'Bot started')}else if(s.kind==='bot')scrLog(s.id,'Bot stopped');upd(s.id,{on:!s.on})};
+ const del=s=>{if(!window.confirm('Delete "'+s.name+'"?'))return;scrSave(scrAll().filter(z=>z.id!==s.id))};
+ const bad=()=>!d.name.trim()?'Give the script a name.':!d.code.trim()?'Paste or write some code first.':d.code.length>20000?'The code is too long (limit 20,000 characters).':'';
+ const save=(on)=>{const e=bad();if(e){setTr({bad:1,m:e});return}
+  if(on&&d.kind==='bot'&&d.real&&!window.confirm('This bot can place REAL-money trades by itself while this terminal is open. Start it?'))return;
+  const row={...d,name:d.name.trim(),on:d.kind==='ind'?on:on,v:(d.v||0)+1,lots:Math.max(.01,Math.min(10,parseFloat(d.lots)||.01))};
+  const l=scrAll(),i=l.findIndex(s=>s.id===d.id);scrSave(i<0?[...l,row]:l.map(s=>s.id===d.id?row:s));
+  if(d.kind==='bot'&&on){scrSt(d.id,{status:'Starting…',err:''});scrLog(d.id,'Bot started')}
+  setD(null);setTr(null)};
+ const test=async()=>{const e=bad();if(e){setTr({bad:1,m:e});return}
+  const s=d.kind==='bot'?d.sym:sym,t=d.kind==='bot'?d.tf:tf;let C=scrCandles(s,t);if(d.kind==='bot')C=C.slice(0,-1);
+  if(C.length<5){setTr({bad:1,m:'No candle data for '+s+' yet. Open that chart for a few seconds and try again.'});return}
+  setTr({m:'Running…'});const sb=mkSbx(),k=q&&q[s]?bidAsk(q,s):{bid:0,ask:0};
+  const r=await sb.run(d.code,{C,P:{sym:s,tf:t},ctx:{sym:s,bid:k.bid,ask:k.ask,hasPos:false,pos:[],balance:0,free:0},S:{}});sb.stop();
+  if(!r.ok){setTr({bad:1,m:'Error: '+r.err});return}
+  if(d.kind==='bot'){setTr({m:'Works. On the last closed candle the bot returned: '+(r.out==null?'nothing (no trade now)':JSON.stringify(r.out).slice(0,300))});return}
+  const n=scrNorm(r.out);if(!n||!n.lines.length){setTr({bad:1,m:'The script ran but returned no lines. Return {lines:[{name,color,data}]}.'});return}
+  setTr({m:'Works. '+n.lines.length+' line(s), '+n.markers.length+' marker(s), '+(n.pane==='sub'?'own pane':'on the price chart')+'. Last value: '+n.lines.map(l=>{const v=l.data[l.data.length-1];return typeof v==='number'?v.toFixed(M[s]?M[s].d:2):'-'}).join(' / ')})};
+ const badge=k=>html`<span class=${'px-1.5 py-0.5 rounded text-[10px] font-semibold '+(k==='bot'?'bg-[#f5c451]/15 text-[#f5c451]':'bg-[#8b5cf6]/20 text-[#b79cff]')}>${k==='bot'?'BOT':'INDICATOR'}</span>`;
+ return html`<div class="fixed inset-0 z-[80] bg-black/70 flex items-end sm:items-center justify-center" onClick=${onClose}>
+  <div class="w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[#121019] border border-[#2a2636] p-4" onClick=${e=>e.stopPropagation()}>
+   <div class="flex items-center mb-3"><div class="text-lg font-semibold flex-1">${d?(list.find(s=>s.id===d.id)?'Edit script':'New script'):'My scripts'}</div><button onClick=${onClose} class="text-[#8b95a5] text-xl px-2" aria-label="Close">×</button></div>
+   ${!d&&html`<div>
+     <div class="text-xs text-[#8b95a5] mb-3">Add your own indicator to the chart, or a bot that trades by your rules. Code runs in a safe sandbox with no internet and no access to your account.</div>
+     ${list.length===0&&html`<div class="text-sm text-[#8b95a5] py-4 text-center">No scripts yet. Start from a ready example below, or write your own.</div>`}
+     ${list.map(s=>{const st=SCR.st[s.id]||{};return html`<div key=${s.id} class="rounded-xl border border-[#2a2636] bg-[#0e0d14] p-3 mb-2">
+       <div class="flex items-center gap-2 flex-wrap">${badge(s.kind)}<span class="font-medium text-sm flex-1 min-w-0 truncate">${s.name}</span>
+        <button onClick=${()=>tog(s)} class=${'px-3 py-1 rounded-lg text-xs font-semibold '+(s.on?'bg-[#2ecc71]/20 text-[#2ecc71]':'bg-[#2a2636] text-[#aab3c0]')}>${s.kind==='bot'?(s.on?'Running':'Start'):(s.on?'On chart':'Off')}</button>
+        <button onClick=${()=>{setD({...s});setTr(null)}} class="px-2 py-1 rounded-lg text-xs bg-[#2a2636]">Edit</button><button onClick=${()=>del(s)} class="px-2 py-1 rounded-lg text-xs bg-[#2a2636] text-[#ff7a7c]">Delete</button></div>
+       ${s.kind==='bot'&&html`<div class="text-xs text-[#8b95a5] mt-1.5">${s.sym} · ${(TFS.find(t=>t[1]===s.tf)||[''])[0]} · ${s.lots} lot · ${s.real?'real or demo':'demo account only'}${s.on&&st.status?' · '+st.status:''}</div>`}
+       ${st.err&&html`<div class="text-xs text-[#ff7a7c] mt-1.5">${st.err}</div>`}
+       ${s.kind==='bot'&&(st.log||[]).length>0&&html`<div class="mt-1.5 max-h-24 overflow-y-auto text-[11px] text-[#8b95a5] leading-4">${st.log.slice(0,6).map((l,i)=>html`<div key=${i} class=${l.bad?'text-[#ff7a7c]':''}>${l.t} ${l.m}</div>`)}</div>`}
+     </div>`})}
+     <div class="flex flex-wrap gap-2 mt-3"><button onClick=${()=>mkNew(null)} class="px-3 py-2 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-sm font-semibold">+ New script</button>
+      <select onChange=${e=>{const t=SCR_TPL[+e.target.value];if(t)mkNew(t);e.target.value=''}} class="bg-[#09090d] border border-[#2a2636] rounded-xl px-3 py-2 text-sm"><option value="">Ready examples…</option>${SCR_TPL.map((t,i)=>html`<option key=${i} value=${i}>${(t.kind==='bot'?'Bot: ':'Indicator: ')+t.name}</option>`)}</select></div>
+     <button onClick=${()=>setDoc(!doc)} class="mt-4 text-xs text-[#b79cff]">${doc?'Hide':'Show'} how to write a script</button>
+     ${doc&&html`<div class="mt-2 text-xs text-[#aab3c0] space-y-2">${SCR_DOC.map(([a,b])=>html`<div key=${a}><b class="text-white">${a}.</b> ${b}</div>`)}</div>`}
+   </div>`}
+   ${d&&html`<div class="space-y-3">
+     <div class="flex gap-2"><input value=${d.name} onInput=${e=>setD({...d,name:e.target.value})} maxlength="40" placeholder="Script name" class=${inp}/>
+      <select value=${d.kind} onChange=${e=>setD({...d,kind:e.target.value})} class="bg-[#09090d] border border-[#2a2636] rounded-lg px-2 text-sm"><option value="ind">Indicator</option><option value="bot">Bot</option></select></div>
+     ${d.kind==='bot'&&html`<div class="grid grid-cols-3 gap-2">
+       <label class="text-xs text-[#8b95a5]">Symbol<select value=${d.sym} onChange=${e=>setD({...d,sym:e.target.value})} class=${inp+' mt-1'}>${SYMS.map(x=>html`<option key=${x} value=${x}>${x}</option>`)}</select></label>
+       <label class="text-xs text-[#8b95a5]">Timeframe<select value=${d.tf} onChange=${e=>setD({...d,tf:+e.target.value})} class=${inp+' mt-1'}>${TFS.map(([l,s])=>html`<option key=${s} value=${s}>${l}</option>`)}</select></label>
+       <label class="text-xs text-[#8b95a5]">Lots<input type="number" step="0.01" min="0.01" value=${d.lots} onInput=${e=>setD({...d,lots:e.target.value})} class=${inp+' mt-1'}/></label>
+       <label class="col-span-3 flex items-center gap-2 text-xs text-[#f5c451]"><input type="checkbox" checked=${d.real} onChange=${e=>setD({...d,real:e.target.checked})}/> Also allow this bot on a REAL account (off = demo only, recommended until tested)</label></div>`}
+     <textarea value=${d.code} onInput=${e=>setD({...d,code:e.target.value})} rows="12" spellcheck="false" autocapitalize="off" autocorrect="off" class=${inp+' font-mono text-xs leading-5'} placeholder="Paste your code here"></textarea>
+     ${tr&&html`<div class=${'text-xs rounded-lg px-3 py-2 '+(tr.bad?'bg-[#ff4d4f]/10 text-[#ff7a7c]':'bg-[#2ecc71]/10 text-[#2ecc71]')}>${tr.m}</div>`}
+     <div class="flex flex-wrap gap-2"><button onClick=${test} class="px-3 py-2 rounded-xl bg-[#2a2636] text-sm">Test code</button>
+      ${d.kind==='ind'?html`<button onClick=${()=>save(true)} class="px-3 py-2 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-sm font-semibold">Apply to chart</button>`:html`<button onClick=${()=>save(true)} class="px-3 py-2 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#a78bfa] text-sm font-semibold">Save and start bot</button>`}
+      <button onClick=${()=>save(false)} class="px-3 py-2 rounded-xl bg-[#2a2636] text-sm">Save only</button><button onClick=${()=>{setD(null);setTr(null)}} class="px-3 py-2 rounded-xl text-sm text-[#8b95a5]">Cancel</button></div>
+     <div class="text-[11px] text-[#8b95a5]">Only run code you wrote or trust. A bot does not guarantee profit and can lose money. Orders still follow all trading rules, lot limits and margin checks.</div>
+   </div>`}
+  </div></div>`}
+
 function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showMk,onPend,onAl,kill,onLevel}){
  const box=useRef(null),R=useRef({lines:[],key:''}),P=useRef({}),nRef=useRef(70);
  P.current={tf,tz};
@@ -436,6 +559,36 @@ function Chart({sym,q,pos,pend,al,tf,ind,tool,setTool,dr,setDr,rq,tz,marks,showM
   if(ind.bb){const B=bbands(C),f=k=>B.map((b,i)=>b&&{time:tt[i],value:b[k]}).filter(Boolean);S.bu.setData(f('u'));S.bl.setData(f('l'));S.bm.setData(f('m'))}
   S.rsi.applyOptions({visible:!!ind.rsi});if(ind.rsi)S.rsi.setData(rsiOf(cl).map((v,i)=>({time:tt[i],value:v})));
   S.cs.priceScale().applyOptions({scaleMargins:{top:.08,bottom:ind.rsi?.28:.08}});
+ });
+
+ // 2b) trader-written indicator scripts (run in a sandbox, drawn as extra lines)
+ const SXT=useRef({k:'',t:0}),SBX=useRef({});
+ const [,setSv]=useState(0);useEffect(()=>scrSub(()=>setSv(v=>v+1)),[]);
+ useEffect(()=>()=>{Object.values(SBX.current).forEach(b=>b.stop())},[]);
+ useEffect(()=>{
+  const S=R.current;if(!S.cs)return;S.sx=S.sx||{};
+  const act=scrAll().filter(s=>s.kind==='ind'&&s.on);
+  Object.keys(S.sx).forEach(id=>{if(!act.find(s=>s.id===id)){const x=S.sx[id];x.ser.forEach(z=>{try{S.c.removeSeries(z)}catch(e){}});delete S.sx[id];scrSt(id,{pane:''})}});
+  if(!act.length||C.length<5)return;
+  const k=sym+'|'+tf+'|'+(CDV[sym+tf]||0)+'|'+C.length+'|'+act.map(s=>s.id+':'+(s.v||0)).join(','),now=Date.now(),T=SXT.current;
+  if(T.k===k&&now-T.t<2500)return;T.k=k;T.t=now;
+  const Cs=C.map(c=>({t:c.t,o:c.o,h:c.h,l:c.l,c:c.c})),data={C:Cs,P:{sym,tf}};
+  act.forEach(s=>{const sb=SBX.current[s.id]||(SBX.current[s.id]=mkSbx());
+   sb.run(s.code,data).then(r=>{
+    if(R.current!==S||!S.sx)return;
+    if(!r.ok){scrSt(s.id,{err:r.err});return}
+    const n=scrNorm(r.out);if(!n||!n.lines.length){scrSt(s.id,{err:'The script returned no lines to draw.'});return}
+    scrSt(s.id,{err:'',pane:n.pane});
+    let x=S.sx[s.id];const sig=n.lines.length+'|'+n.pane;
+    if(!x||x.sig!==sig){if(x)x.ser.forEach(z=>{try{S.c.removeSeries(z)}catch(e){}});
+     const sid=n.pane==='sub'?'sx_'+s.id:'right';
+     x={sig,pl:[],ser:n.lines.map((l,i)=>S.c.addLineSeries({color:l.color||SCR_COL[i%6],lineWidth:l.width||2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,priceScaleId:sid,priceFormat:prec0(sym)}))};S.sx[s.id]=x;
+     if(n.pane==='sub')S.c.priceScale(sid).applyOptions({scaleMargins:{top:.75,bottom:.02},borderColor:'#2a2636'})}
+    x.ser.forEach((z,i)=>{const dd=n.lines[i].data;z.setData(Cs.map((c,j)=>typeof dd[j]==='number'&&isFinite(dd[j])?{time:Math.floor(c.t/1000),value:dd[j]}:null).filter(Boolean))});
+    x.pl.forEach(p=>{try{x.ser[0].removePriceLine(p)}catch(e){}});x.pl=n.levels.map(v=>typeof v==='number'?{price:v}:v).filter(v=>v&&typeof v.price==='number').map(v=>x.ser[0].createPriceLine({price:v.price,color:v.color||'#3a3450',lineWidth:1,lineStyle:2,axisLabelVisible:false}));
+    try{x.ser[0].setMarkers(n.markers.filter(m=>m&&Cs[m.i]).map(m=>({time:Math.floor(Cs[m.i].t/1000),position:m.pos==='above'?'aboveBar':'belowBar',color:m.color||'#d4af37',shape:m.pos==='above'?'arrowDown':'arrowUp',text:String(m.text||'').slice(0,12)})).sort((a,b)=>a.time-b.time))}catch(e){}
+    S.cs.priceScale().applyOptions({scaleMargins:{top:.08,bottom:(ind.rsi||n.pane==='sub')?.28:.08}});
+   })});
  });
 
  // range buttons (1D / 5D / 1M / 3M / Reset view)
@@ -650,6 +803,14 @@ const Ic=(k,c)=>html`<svg viewBox="0 0 24 24" width="22" height="22" fill="none"
 const IN='w-full mt-1 mb-3 bg-[#0b0a10] border border-[#2a2636] rounded-xl px-4 py-3 text-sm';
 const CARD='bg-[#121019] border border-[#221f2e] rounded-2xl';
 
+function Inbox({nt,reload}){
+ const read=async id=>{try{await DVX.ibRpc('notice_read',{p_id:id});reload()}catch(e){}};
+ const col=k=>k==='warning'?'border-[#6b4f10] bg-[#1d1608]':k==='promo'?'border-[#3b2a6b] bg-[#161026]':'border-[#221f2e] bg-[#121019]';
+ const unread=nt.list.filter(n=>!nt.reads[n.id]);
+ return html`<div class="px-4 pt-3 pb-8"><div class="flex items-center justify-between mb-3"><h1 class="text-xl font-semibold">Notifications</h1>${unread.length>0&&html`<button onClick=${()=>unread.forEach(n=>read(n.id))} class="text-xs text-[#b79cff]">Mark all read</button>`}</div>
+  ${nt.list.length?nt.list.map(n=>html`<button key=${n.id} onClick=${()=>!nt.reads[n.id]&&read(n.id)} class=${'w-full text-left rounded-xl border px-4 py-3 mb-2 '+col(n.kind)}><div class="flex items-start gap-2">${!nt.reads[n.id]&&html`<span class="mt-1.5 w-2 h-2 rounded-full bg-[#a78bfa] shrink-0"></span>`}<div class="min-w-0"><div class="font-medium text-sm">${n.title}</div>${n.body&&html`<div class="text-sm text-[#cfd6e0] mt-1 whitespace-pre-wrap break-words">${n.body}</div>`}<div class="text-[11px] text-[#6d7685] mt-1">${new Date(n.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div></div></div></button>`):html`<div class="text-sm text-[#6d7685] text-center py-8">No notifications.</div>`}</div>`;
+}
+
 function Support({flash}){
  const [tk,setTk]=useState(null),[cur,setCur]=useState(null),[msgs,setMsgs]=useState([]),[sub,setSub]=useState(''),[body,setBody]=useState(''),[rp,setRp]=useState(''),[nw,setNw]=useState(false),[busy,setBusy]=useState(false);
  const c=()=>DVX.client();
@@ -815,6 +976,7 @@ function PayForm({dep,avail,onSubmit}){
  const allow=(dep&&rows&&rows.length)?[0,1].filter(i=>i===0?rows.some(m=>m.kind==='bank'):rows.some(m=>m.kind!=='bank')):[0,1];
  const shown=dep&&rows&&rows.length?rows.filter(m=>m.kind==='bank'?allow.includes(0):allow.includes(1)):[];
  const [pm,setPm]=useState(0),[a,setA]=useState(''),[fv,setFv]=useState({}),[err,setErr]=useState(''),[busy,setBusy]=useState(false),[slip,setSlip]=useState(null);
+ const [wr,setWr]=useState(null);useEffect(()=>{if(dep)return;let on=true;DVX.ibRpc('withdraw_rules_me',{}).then(r=>{if(on)setWr(r)}).catch(()=>{});return()=>{on=false}},[dep,busy]);
  useEffect(()=>{if(!allow.includes(pm))setPm(allow[0]||0)},[allow.join()]);
  const F=(dep?FD:FW)[pm],amt=parseFloat(a)||0;
  const go=async()=>{if(amt<10)return setErr('Enter at least $10.');if(!F.every(l=>(fv[l]||'').trim()))return setErr('Fill in every field.');if(!dep&&amt>avail)return setErr('You can withdraw up to '+money(avail)+' from your wallet.');
@@ -827,6 +989,14 @@ function PayForm({dep,avail,onSubmit}){
  return html`<div>
   <p class="text-sm text-[#8b95a5] mb-3">${dep?'Pick a method and send a request. Funds reach your wallet after the team approves it.':html`Wallet balance available: <b class="text-white num">${money(avail)}</b>. Withdrawals need verified KYC and team approval.`}</p>
   ${dep&&html`<${DepInfo} rows=${shown}/>`}
+  ${!dep&&wr&&wr.max&&html`<div class="rounded-xl border border-[#2a2636] bg-[#0e0d14] p-3 mb-3 text-xs text-[#aab3c0] leading-5">
+    <div class="font-semibold text-white mb-1">Withdrawal rules</div>
+    <div>Minimum ${money(wr.min)} · maximum ${money(wr.max)} per request</div>
+    <div>Last 24 hours: ${money(wr.used24)} used of ${money(wr.daily_limit)} (${wr.count24} of ${wr.max_count} requests)</div>
+    ${wr.open_on&&new Date(wr.open_on)>new Date()&&html`<div class="text-[#f5c451]">Withdrawals open on ${new Date(wr.open_on).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}, ${(wr.open_on&&'7 days after your first deposit')}.</div>`}
+    ${wr.min_trades>0&&wr.trades<wr.min_trades&&html`<div class="text-[#f5c451]">Complete ${wr.min_trades} trades on a real account first (you have ${wr.trades}).</div>`}
+    <div>Every request is checked by our team. It is processed after a ${wr.delay_hours}-hour safety delay, and you can cancel it until then.</div>
+    ${!wr.enabled&&html`<div class="text-[#ff7a7c]">Withdrawals are paused for a short time.</div>`}</div>`}
   <div class="grid gap-2 mb-3">${PM.map(([n,d],i)=>!allow.includes(i)?null:html`<button key=${n} onClick=${()=>{setPm(i);setFv({});setErr('')}} class=${'text-left p-3 rounded-xl border '+(pm===i?'border-[#8b5cf6] bg-[#8b5cf6]/10':'border-[#2a2636]')}><div class="text-sm font-medium">${n}</div><div class="text-xs text-[#8b95a5]">${d}</div></button>`)}</div>
   <div class=${CARD+' p-4'}>
    ${F.map(l=>html`<div key=${l}><label class=${LAB}>${l}</label><input value=${fv[l]||''} onInput=${e=>setFv({...fv,[l]:e.target.value})} class=${IN}/></div>`)}
@@ -856,7 +1026,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
 
  let body;
  if(sub){
-  body=sub==='support'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Support} flash=${flash}/></div>`:sub==='ib'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Partner} flash=${flash}/></div>`:html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button>
+  body=sub==='notice'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Inbox} nt=${nt} reload=${loadN}/></div>`:sub==='support'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Support} flash=${flash}/></div>`:sub==='ib'?html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button><${Partner} flash=${flash}/></div>`:html`<div><button onClick=${()=>setSub(null)} class="flex items-center gap-2 px-4 pt-4 text-sm text-[#aab3c0]">‹ Back</button>
    <${Home} embed=${true} tab=${sub} setTab=${()=>{}} S=${S} acc=${acc} kyc=${kyc} setKyc=${setKyc} onTrade=${()=>{}} onDeposit=${()=>{}} onWithdraw=${()=>{}}/></div>`;
  }else if(tab==='home'){
   body=html`<div class="px-4 pt-4 pb-6">
@@ -876,7 +1046,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
    <div class=${CARD+' p-1 grid grid-cols-3 mb-4'}>${[['dep','Deposit'],['wd','Withdraw'],['tr','Transfer']].map(([k,l])=>html`<button key=${k} onClick=${()=>k==='tr'?setSheet('transfer'):setPf(k)} class=${'py-2.5 rounded-xl text-sm '+(pf===k?'bg-[#241a45] text-white font-medium':'text-[#8b95a5]')}>${l}</button>`)}</div>
    <${PayForm} key=${pf} dep=${pf==='dep'} avail=${wallet} onSubmit=${pf==='dep'?onDeposit:onWithdraw}/>
    <div class="flex items-center justify-between mt-6 mb-2"><h2 class="font-semibold">Recent transactions</h2><button onClick=${()=>setSub('hist')} class="text-xs text-[#a78bfa]">All history</button></div>
-   ${txs.length?txs.map(x=>html`<div key=${x.id} class=${CARD+' px-4 py-3 mb-2 flex items-center justify-between gap-3'}><div class="min-w-0"><div class="text-sm font-medium">${x.type}</div><div class="text-xs text-[#6d7685] truncate">${x.method} · ${x.time}</div></div><div class="text-right shrink-0"><div class=${'text-sm num font-medium '+cls(x.amt)}>${money(x.amt)}</div>${badge(x.status)}</div></div>`):html`<p class="text-sm text-[#6d7685] py-4">No transactions yet.</p>`}</div>`;
+   ${txs.length?txs.map(x=>html`<div key=${x.id} class=${CARD+' px-4 py-3 mb-2 flex items-center justify-between gap-3'}><div class="min-w-0"><div class="text-sm font-medium">${x.type}</div><div class="text-xs text-[#6d7685] truncate">${x.method} · ${x.time}</div></div><div class="text-right shrink-0"><div class=${'text-sm num font-medium '+cls(x.amt)}>${money(x.amt)}</div>${badge(x.status)}${x.type==='Withdrawal'&&x.status==='Processing'&&html`<button onClick=${async()=>{if(!window.confirm('Cancel this withdrawal and return the money to your wallet?'))return;try{const r=await DVX.ibRpc('withdraw_cancel',{p_id:x.id});if(r&&r.err)return flash(r.err,true);await DVX.refresh();flash('Withdrawal cancelled')}catch(e){flash(e.message||'Failed',true)}}} class="block mt-1 ml-auto text-[11px] text-[#ff7a7c]">Cancel</button>`}</div></div>`):html`<p class="text-sm text-[#6d7685] py-4">No transactions yet.</p>`}</div>`;
  }else{
   const t=DVX.totp();
   body=html`<div class="px-4 pt-4 pb-6">
@@ -892,6 +1062,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
    <div class=${CARD+' divide-y divide-[#1a1824] overflow-hidden mb-5'}>
     ${Row('file','Order history','Closed trades for the selected account',null,()=>setSub('hist'))}
     ${Row('user','Partner program','Invite traders and earn per lot',null,()=>setSub('ib'))}
+    ${Row('user','Notifications',nt.list.filter(n=>!nt.reads[n.id]).length?nt.list.filter(n=>!nt.reads[n.id]).length+' unread':'Announcements and messages from us',null,()=>setSub('notice'))}
     ${Row('user','Support','Write to us and see our replies',null,()=>setSub('support'))}
     ${Row('tool','Smart trading tools','Position size and pip calculator',null,()=>setSub('tools'))}
     ${Row('out','Log out','Sign out of this device',null,async()=>{await DVX.logout();location.href='index.html'})}</div></div>`;
@@ -910,6 +1081,7 @@ function Portal({S,acc,ME,accts,curId,kyc,setKyc,tab,setTab,onTrade,pickAcct,onD
 }
 
 function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill,onLevel}){
+ const [scr,setScr]=useState(false),[,wfr]=useState(0);useEffect(()=>scrSub(()=>wfr(n=>n+1)),[]);const scrN=scrAll().filter(s=>s.on).length;
  const [view,setView]=useState('single'),[tf,setTf]=useState(60),[mtf,setMtf]=useState({}),[ind,setInd]=useState({ema:true,bb:false,rsi:false}),[tool,setTool]=useState(null),[dr,setDr]=useState({}),[ao,setAo]=useState(false),[ap,setAp]=useState(''),[rq,setRq]=useState(null),[tz,setTz]=useState('local'),[mk,setMk]=useState(true);
  const tb=on=>'px-2 py-1 rounded text-xs whitespace-nowrap '+(on?'bg-[#8b5cf6] text-white font-medium':'text-[#aab3c0] hover:bg-[#1a1824]');
  const Sep=()=>html`<span class="w-px h-4 bg-[#2a2636] mx-1 shrink-0"></span>`;
@@ -917,13 +1089,14 @@ function Workspace({sym,setSym,q,pos,pend,al,onAlert,hist,onPend,kill,onLevel}){
  const bar=html`<div class="shrink-0 hidden lg:flex items-center gap-1 px-2 py-1 border-t border-[#1a1824] bg-[#0e0d14] overflow-x-auto whitespace-nowrap">${[['1D',900,96],['5D',3600,120],['1M',14400,130],['3M',86400,65]].map(([l,s,n])=>html`<button key=${l} onClick=${()=>{setTf(s);setRq({n,t:Date.now()})}} class=${tb(false)}>${l}</button>`)}<button onClick=${()=>{setTf(60);setRq({n:70,t:Date.now()})}} class=${tb(false)}>Reset view</button><select value=${tz} onChange=${e=>setTz(e.target.value)} class="ml-auto bg-[#09090d] border border-[#2a2636] rounded px-2 py-1 text-xs">${[['local','Local time'],['UTC','UTC'],['America/New_York','New York'],['Europe/London','London'],['Asia/Kolkata','India (IST)']].map(([v,l])=>html`<option key=${v} value=${v}>${l}</option>`)}</select></div>`;
  const T=(k,l)=>html`<button key=${k} onClick=${()=>setTool(tool===k?null:k)} class=${tb(tool===k)}>${l}</button>`;
  return html`<div class="w-full h-full flex flex-col bg-[#09090d]">
+  ${scr&&html`<${ScriptsModal} onClose=${()=>setScr(false)} sym=${sym} tf=${tf} q=${q}/>`}
   <div class="shrink-0 flex items-center gap-0.5 px-2 py-1.5 border-b border-[#1a1824] bg-[#0e0d14] overflow-x-auto">
    ${[['single','Single view'],['multi','4-chart view']].map(([k,l])=>html`<button key=${k} onClick=${()=>setView(k)} class=${tb(view===k)}>${l}</button>`)}<${Sep}/>
    ${TFS.map(([l,s])=>html`<button key=${l} onClick=${()=>{setTf(s);setMtf({})}} class=${tb(tf===s&&view!=='multi'||view==='multi'&&MULTI.every(m=>(mtf[m]||tf)===s))}>${l}</button>`)}<${Sep}/>
    ${[['ema','EMA 20'],['bb','Bollinger Bands'],['rsi','RSI']].map(([k,l])=>html`<button key=${k} onClick=${()=>setInd(v=>({...v,[k]:!v[k]}))} class=${tb(ind[k])}>${l}</button>`)}<${Sep}/>
    ${T('t','Trendline')}${T('h','Horizontal line')}${T('f','Fibonacci')}
    <button onClick=${()=>{setTool(null);setDr(view==='single'?s=>({...s,[sym]:[]}):{})}} class=${tb(false)}>Clear</button><${Sep}/>
-   <button onClick=${()=>setAo(!ao)} class=${tb(ao)}>Price alert</button><button onClick=${()=>setMk(!mk)} class=${tb(mk)}>Trade marks</button>
+   <button onClick=${()=>setScr(true)} class=${tb(scrN>0)}>Scripts${scrN?' ('+scrN+')':''}</button><button onClick=${()=>setAo(!ao)} class=${tb(ao)}>Price alert</button><button onClick=${()=>setMk(!mk)} class=${tb(mk)}>Trade marks</button>
    ${ao&&html`<input type="number" value=${ap} onChange=${e=>setAp(e.target.value)} placeholder=${'Price for '+sym} class="w-28 bg-[#09090d] border border-[#2a2636] rounded px-2 py-1 text-xs num"/><button onClick=${()=>{const v=parseFloat(ap);if(v>0){onAlert(sym,v);setAp('');setAo(false)}}} class="px-2 py-1 rounded text-xs bg-[#d4af37] text-black font-medium">Set</button>`}
    ${tool&&html`<span class="ml-2 text-xs text-[#b79cff] whitespace-nowrap">${tool==='h'?'Click once to place the line':'Click two points on the chart'}</span>`}
   </div>
@@ -968,6 +1141,9 @@ function App(){
 
  const seen=useRef({});useEffect(()=>{S.al.forEach(a=>{if(a.hit&&!seen.current[a.id]){seen.current[a.id]=1;flash(`Price alert: ${a.sym} reached ${a.price}`)}})},[S.al]);
  const Sr=useRef(S);Sr.current=S;
+ const [nt,setNt]=useState({list:[],reads:{}}),[bnx,setBnx]=useState(null);
+ const loadN=async()=>{try{const s=DVX.client();const a=await s.from('notices').select('*').order('created_at',{ascending:false}).limit(40);if(a.error)return;const b=await s.from('notice_reads').select('notice');const o={};(b.data||[]).forEach(x=>{o[x.notice]=1});setNt({list:a.data||[],reads:o})}catch(e){}};
+ useEffect(()=>{loadN();const id=setInterval(loadN,30000);return()=>clearInterval(id)},[]);
  useEffect(()=>{const f=async()=>{try{const r=await DVX.client().from('accounts').select('id,bonus');if(!r.error&&r.data){const m={};r.data.forEach(x=>{m[x.id]=+x.bonus||0});BONUS=m}}catch(e){}};f();const id=setInterval(f,6000);return()=>clearInterval(id)},[]);
  const save=()=>{const id=Ar.current;if(!id)return;const x=Sr.current;DVX.saveAcct(id,{bal:x.bal,pos:x.pos,pend:x.pend,hist:x.hist.slice(0,200),al:x.al})};
  const loadAcct=a=>{const n={bal:a.bal,pos:a.pos,pend:a.pend,hist:a.hist,al:a.al};Sr.current={...Sr.current,...n};Ar.current=a.id;setS(s=>({...s,...n}));setCurId(a.id)};
@@ -1099,6 +1275,65 @@ const setLevel=(type,id,patch)=>{const o=(type==='pos'?S.pos:S.pend).find(z=>z.i
  const quick=sd=>{if(kill){flash('Kill Switch is on. Buy and Sell are locked.',true);return}if(mt5On){mt5Go(sd,lots,null,null);return}if(!curId){flash('Choose a trading account first.',true);return}if(!tradable(sym)){flash(closedMsg(sym),true);return}if(lotErr()){flash(lotErr(),true);return}const pxx=sd==='buy'?ask:bid;if(marginOf(sym,pxx,lots)>acc.free){flash('Not enough free margin. Reduce the lot size.',true);return}
   setS(x=>({...x,pos:[{id:uid(),sym,side:sd,lots,entry:pxx,tp:null,sl:null,time:tm()},...x.pos]}));flash(`${sd==='buy'?'Buy':'Sell'} ${lots.toFixed(2)} ${sym} opened at ${pxx.toFixed(I.d)}`);setTab('pos')};
  const tabs=[['pos','Open positions',S.pos.length],['pend','Pending orders',S.pend.length],['hist','Closed history',S.hist.length],['al','Alerts',S.al.length],...(mt5&&mt5.linked?[['mt5','MT5 account',(mt5.positions||[]).length+(mt5.orders||[]).length]]:[])];
+
+ /* ===== trading bots (scripts of type Bot). They place orders through the same checks as the Buy/Sell panel. ===== */
+ const BR=useRef({}),BQ=useRef([]),BW=useRef({}),BO=useRef((()=>{try{return JSON.parse(localStorage.getItem('dvx_botpos_'+U.id)||'{}')}catch(e){return{}}})());
+ const botOpen=(b,side,lots,tpv,slv)=>{
+  if(kill)return 'Kill Switch is on.';if(!curId)return 'No trading account selected.';if(!tradable(b.sym))return closedMsg(b.sym);
+  lots=Math.max(.01,Math.round(Math.min(lots,maxL)*100)/100);
+  const k=bidAsk(S.q,b.sym),pxx=side==='buy'?k.ask:k.bid;
+  if(marginOf(b.sym,pxx,lots)>acc.free)return 'Not enough free margin for '+lots.toFixed(2)+' lot.';
+  const e=slTpErr(b.sym,side,side==='buy'?k.bid:k.ask,tpv,slv);if(e)return e;
+  BQ.current.push({sym:b.sym,before:new Set(S.pos.map(p=>p.id)),bot:b.id,t:Date.now()});
+  setS(x=>({...x,pos:[{id:uid(),sym:b.sym,side,lots,entry:pxx,tp:tpv,sl:slv,time:tm(),ot:Date.now()},...x.pos]}));return ''};
+ BR.current={S,acc,kill,mt5On,botOpen,close};
+ useEffect(()=>{const c=BQ.current;if(!c.length)return;const now=Date.now();let ch=false;
+  BQ.current=c.filter(z=>{if(now-z.t>10000)return false;const p=S.pos.find(p=>p.sym===z.sym&&!z.before.has(p.id)&&!BO.current[p.id]);if(p){BO.current[p.id]=z.bot;ch=true;return false}return true});
+  if(ch){const ids=new Set(S.pos.map(p=>p.id)),o={};for(const k in BO.current)if(ids.has(k))o[k]=BO.current[k];BO.current=o;try{localStorage.setItem('dvx_botpos_'+U.id,JSON.stringify(o))}catch(e){}}},[S.pos]);
+ useEffect(()=>{
+  const off=(b,why)=>{scrSave(scrAll().map(s=>s.id===b.id?{...s,on:false}:s));scrLog(b.id,why,true);scrSt(b.id,{status:'Stopped'})};
+  const tick=async()=>{const R=BR.current;if(!R.S)return;
+   for(const b of scrAll().filter(s=>s.kind==='bot'&&s.on)){
+    const w=BW.current[b.id]||(BW.current[b.id]={sbx:mkSbx(),S:{},lastT:0,errs:0,orders:[],busy:false});
+    if(w.busy)continue;
+    const a=DVX.account(Ar.current);
+    if(R.mt5On){scrSt(b.id,{status:'Paused: MT5 mode is on'});continue}
+    if(!a){scrSt(b.id,{status:'Paused: choose a trading account'});continue}
+    if(a.kind==='real'&&!b.real){scrSt(b.id,{status:'Paused: demo-only bot, real account selected'});continue}
+    if(R.kill){scrSt(b.id,{status:'Paused: Kill Switch is on'});continue}
+    if(!tradable(b.sym)){scrSt(b.id,{status:'Waiting: '+b.sym+' market is closed'});continue}
+    loadHist(b.sym,b.tf,()=>{});
+    const kq=R.S.q[b.sym];if(!kq)continue;
+    const all=getC(b.sym,b.tf,kq.mid);
+    if(!all||all.length<30){scrSt(b.id,{status:'Waiting for candle data'});continue}
+    const curT=all[all.length-1].t;
+    if(!w.lastT){w.lastT=curT;scrSt(b.id,{status:'Watching '+b.sym+'. It acts when the current candle closes.'});continue}
+    if(curT===w.lastT)continue;
+    w.lastT=curT;
+    const C=all.slice(-400,-1).map(c=>({t:c.t,o:c.o,h:c.h,l:c.l,c:c.c}));
+    const mine=R.S.pos.filter(p=>BO.current[p.id]===b.id&&p.sym===b.sym),bk=bidAsk(R.S.q,b.sym);
+    const ctx={sym:b.sym,bid:bk.bid,ask:bk.ask,hasPos:mine.length>0,pos:mine.map(p=>({side:p.side,lots:p.lots,entry:p.entry,pnl:pnlOf(p,bk.bid,bk.ask)})),balance:R.S.bal,free:R.acc.free};
+    w.busy=true;const r=await w.sbx.run(b.code,{C,P:{sym:b.sym,tf:b.tf},ctx,S:w.S});w.busy=false;
+    if(!scrAll().find(s=>s.id===b.id&&s.on))continue;
+    if(!r.ok){w.errs++;scrLog(b.id,'Error: '+r.err,true);scrSt(b.id,{err:r.err});if(w.errs>=3)off(b,'Bot stopped after 3 errors in a row.');continue}
+    w.errs=0;w.S=(r.S&&typeof r.S==='object')?r.S:{};scrSt(b.id,{err:'',status:'Running. Last candle checked '+new Date().toLocaleTimeString('en-GB')});
+    const acts=(r.out==null?[]:Array.isArray(r.out)?r.out:[r.out]).slice(0,4);let open=mine.length;
+    for(const x of acts){if(!x||typeof x!=='object')continue;const dn=x.do;
+     if(dn==='close'||dn==='closeBuy'||dn==='closeSell'){
+      mine.filter(p=>dn==='close'||(dn==='closeBuy'?p.side==='buy':p.side==='sell')).forEach(p=>{BR.current.close(p.id);open--;scrLog(b.id,'Closed '+p.side+' '+p.lots.toFixed(2)+' '+p.sym)});continue}
+     if(dn!=='buy'&&dn!=='sell')continue;
+     const nowT=Date.now();w.orders=w.orders.filter(z=>nowT-z<3600000);
+     if(w.orders.length>=20){scrLog(b.id,'Order skipped: limit of 20 orders per hour.',true);continue}
+     if(open>=3){scrLog(b.id,'Order skipped: the bot already has 3 open positions.',true);continue}
+     const lots=Math.min(Number(x.lots)>0?Number(x.lots):b.lots,b.lots),pxx=dn==='buy'?bk.ask:bk.bid,d=M[b.sym].d,sg=dn==='buy'?1:-1,rd=v=>+v.toFixed(d);
+     const num=v=>typeof v==='number'&&isFinite(v)&&v>0;
+     const tpv=num(x.tp)?rd(x.tp):num(x.tpDist)?rd(pxx+sg*x.tpDist):null,slv=num(x.sl)?rd(x.sl):num(x.slDist)?rd(pxx-sg*x.slDist):null;
+     const er=BR.current.botOpen(b,dn,lots,tpv,slv);
+     if(er){scrLog(b.id,'Order not placed: '+er,true);continue}
+     w.orders.push(nowT);open++;scrLog(b.id,(dn==='buy'?'Buy ':'Sell ')+lots.toFixed(2)+' '+b.sym+' sent'+(slv?' SL '+slv:'')+(tpv?' TP '+tpv:''))}
+   }};
+  const id=setInterval(tick,1000);
+  return()=>{clearInterval(id);Object.values(BW.current).forEach(w=>w.sbx.stop())}},[]);
 
  return html`<div class="h-full flex flex-col max-w-full overflow-x-hidden">
   <header class="h-14 shrink-0 flex items-center justify-between gap-2 px-3 bg-[#0e0d14] border-b border-[#1a1824] max-w-full">
@@ -1241,6 +1476,7 @@ const setLevel=(type,id,patch)=>{const o=(type==='pos'?S.pos:S.pend).find(z=>z.i
   ${view==="home"&&html`<${Portal} S=${S} acc=${acc} ME=${ME} accts=${accts} curId=${curId} kyc=${kyc} setKyc=${setKyc} tab=${ptab} setTab=${setPtab} onTrade=${()=>setView("terminal")} pickAcct=${pickAcct} onDeposit=${addFunds} onWithdraw=${withdraw} kill=${kill} setKill=${()=>setKill(!killU)} flash=${flash} afterTransfer=${afterTransfer}/>`}
   ${view!=="home"&&!curId&&html`<div class="fixed inset-x-0 top-14 bottom-0 z-30 bg-[#09090d]/95 grid place-items-center p-6 text-center"><div><div class="text-xl font-semibold mb-2">Choose an account to trade</div><p class="text-sm text-[#8b95a5] mb-4">Open or select a Real or Demo account in the portal first.</p><button onClick=${()=>{setPtab("home");setView("home")}} class="px-6 py-3 rounded-xl bg-[#d4af37] text-black font-semibold">Go to accounts</button></div></div>`}
   
+  ${(()=>{const w=nt.list.find(n=>n.kind==='warning'&&!nt.reads[n.id]);return w&&html`<div class="fixed top-16 inset-x-2 z-40 rounded-xl border border-[#6b4f10] bg-[#1d1608] px-4 py-2.5 text-sm text-[#f5c451] shadow-xl flex items-start gap-3"><div class="flex-1"><b>${w.title}</b>${w.body?html`<div class="text-xs text-[#e9c97a] mt-0.5">${w.body}</div>`:''}</div><button onClick=${()=>{DVX.ibRpc('notice_read',{p_id:w.id}).then(loadN).catch(()=>{})}} class="text-xs underline shrink-0">Got it</button></div>`})()}
   ${toast&&html`<div class=${'fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg text-sm shadow-xl border max-w-[90vw] '+(toast.bad?'bg-[#2a1517] border-[#ff4d4f] text-[#ff9a9b]':'bg-[#122018] border-[#2ecc71] text-[#7ee2a5]')}>${toast.t}</div>`}
  </div>`;
 }
